@@ -1,0 +1,2 @@
+source,row,problems
+factory_loads.csv,20,"['missing/invalid weight', 'missing/invalid pickup date', ""unknown city 'atlantis' (add to geo table)""]"

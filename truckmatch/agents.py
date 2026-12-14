@@ -1,0 +1,317 @@
+"""The agents.
+
+ShipperAgent side: takes the requirement, fills missing details, quotes an
+open market range, gets approval for a ceiling, and reports the booking.
+
+CarrierAgent side: offers the load to the best-matched truck owners, negotiates
+inside the approved range, and confirms the first owner who agrees.
+
+The Coordinator holds the state of every deal and decides. It is message-driven:
+any channel (WhatsApp, SMS, IVR transcript, app) calls `inbound(...)` and sends
+whatever lands in `outbox`.
+"""
+from __future__ import annotations
+
+import itertools
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from .llm import LLM, classify_reply, detect_language
+from .matcher import Matcher
+from .route_history import find_trucks_for_route, format_truck_list
+from .schemas import Load, Truck, Match
+
+PLATFORM_FEE_PCT = 2.5     # flat, disclosed to both sides; replaces the broker's hidden spread
+PARALLEL_OFFERS = 3        # owners contacted at once for one load
+MAX_ROUNDS = 3             # counter-offers per owner before a final figure
+
+
+@dataclass
+class Message:
+    to: str
+    role: str        # shipper | carrier
+    ref: str         # load_id or truck_id
+    text: str
+    at: str = field(default_factory=lambda: datetime.now().isoformat(timespec="seconds"))
+
+
+@dataclass
+class Thread:
+    """One negotiation with one truck owner about one load."""
+    match: Match
+    truck: Truck
+    lang: str = "hinglish"
+    offer: float = 0
+    round: int = 0
+    last_ask: float | None = None
+    walked: bool = False   # owner said no outright (not just "too low")
+    state: str = "open"   # open | accepted | rejected | lost | over_cap
+
+
+@dataclass
+class Deal:
+    load: Load
+    lang: str = "en"
+    state: str = "new"           # new | quoted | searching | need_approval | booked | no_trucks
+    band: tuple = (0, 0, 0)
+    ceiling: float = 0
+    candidates: list[Match] = field(default_factory=list)
+    next_candidate: int = 0
+    threads: dict[str, Thread] = field(default_factory=dict)
+    booked_truck: str | None = None
+    price: float | None = None
+    log: list[dict] = field(default_factory=list)
+
+
+class Coordinator:
+    def __init__(self, matcher: Matcher | None = None, llm: LLM | None = None):
+        self.matcher = matcher or Matcher()
+        self.llm = llm or LLM()
+        self.trucks: dict[str, Truck] = {}
+        self.deals: dict[str, Deal] = {}
+        self.outbox: list[Message] = []
+        self.truck_busy: dict[str, str] = {}   # truck_id -> load_id under live negotiation/booked
+
+    # ------------------------------------------------------------ helpers
+    def _send(self, to, role, ref, text, deal: Deal):
+        m = Message(to, role, ref, text)
+        self.outbox.append(m)
+        deal.log.append({"dir": "out", "role": role, "ref": ref, "text": text, "at": m.at})
+
+    def _say(self, key, lang, **facts):
+        return self.llm.speak(key, lang, **facts)
+
+    def _fee(self, price):
+        return round(price * PLATFORM_FEE_PCT / 100, -1)
+
+    def add_trucks(self, trucks: list[Truck]):
+        for t in trucks:
+            self.trucks[t.truck_id] = t
+
+    def free_trucks(self):
+        return [t for tid, t in self.trucks.items() if tid not in self.truck_busy]
+
+    def update_truck_rating(self, phone: str, new_rating: float):
+        """Update the rating of all trucks belonging to a phone number."""
+        for t in self.trucks.values():
+            if t.phone == phone:
+                t.rating = round(max(1.0, min(5.0, new_rating)), 1)
+
+    def find_booked_deal(self, phone: str) -> Deal | None:
+        """Find the most recent booked deal involving this phone (as shipper or carrier)."""
+        for deal in reversed(list(self.deals.values())):
+            if deal.state != "booked":
+                continue
+            if deal.load.phone == phone:
+                return deal
+            for th in deal.threads.values():
+                if th.truck.phone == phone and th.state == "accepted":
+                    return deal
+        return None
+
+    # ------------------------------------------------------------ shipper side
+    def post_load(self, load: Load, lang: str | None = None) -> Deal:
+        deal = Deal(load=load, lang=lang or "en")
+        self.deals[load.load_id] = deal
+        low, fair, high, km = self.matcher.price.price(load.origin, load.destination, load.truck_type,
+                                                       load.weight_tonnes, load.pickup_date)
+        deal.band = (low, fair, high)
+        deal.candidates = self.matcher.candidates(load, self.free_trucks(), k=12)
+        # Ceiling: the shipper's own budget if given, else the top of the market band.
+        deal.ceiling = min(load.budget_inr, high) if load.budget_inr and load.budget_inr >= low else high
+        if not deal.candidates:
+            deal.state = "no_trucks"
+            msg = self._say("shipper_no_trucks", deal.lang)
+            history = find_trucks_for_route(load.origin, load.destination, limit=10)
+            if history:
+                msg += "\n\nTrucks that have done this route before:\n" + format_truck_list(history)
+            self._send(load.phone, "shipper", load.load_id, msg, deal)
+            return deal
+        deal.state = "quoted"
+        self._send(load.phone, "shipper", load.load_id, self._say(
+            "shipper_quote", deal.lang, origin=load.origin.title(), dest=load.destination.title(),
+            weight=load.weight_tonnes, ttype=load.truck_type.replace("_", " "),
+            date=load.pickup_date.strftime("%d %b"), low=low, high=high, fair=fair,
+            fee_pct=PLATFORM_FEE_PCT, n=len(deal.candidates), ceiling=deal.ceiling), deal)
+        if load.budget_inr and load.budget_inr < low:
+            deal.log.append({"dir": "note", "text": f"Budget ₹{load.budget_inr:,.0f} below market low ₹{low:,.0f}; "
+                                                   "quoted market band instead."})
+        return deal
+
+    def shipper_reply(self, load_id: str, text: str):
+        deal = self.deals[load_id]
+        deal.log.append({"dir": "in", "role": "shipper", "text": text})
+        decision, amount = classify_reply(text)
+        if deal.state == "quoted":
+            if decision == "reject":
+                deal.state = "cancelled"
+                return
+            if decision == "counter" and amount:          # shipper names his own ceiling
+                deal.ceiling = max(amount, deal.band[0] * 0.95)
+            deal.state = "searching"
+            self._open_threads(deal)
+        elif deal.state == "need_approval":
+            best = self._best_over_cap(deal)
+            if best and (decision == "accept" or (decision == "counter" and amount and amount >= best.last_ask)):
+                # The owner must still say yes: offer him exactly his own ask.
+                deal.ceiling = best.last_ask
+                deal.state = "searching"
+                best.state, best.offer = "open", best.last_ask
+                best.round = MAX_ROUNDS
+                self.truck_busy[best.truck.truck_id] = deal.load.load_id
+                self._send(best.truck.phone, "carrier", best.truck.truck_id,
+                           self._say("carrier_final", best.lang, price=best.offer), deal)
+            else:
+                deal.state = "waiting_for_trucks"
+
+    # ------------------------------------------------------------ carrier side
+    def _open_threads(self, deal: Deal):
+        opened = 0
+        while opened < PARALLEL_OFFERS and deal.next_candidate < len(deal.candidates):
+            m = deal.candidates[deal.next_candidate]
+            deal.next_candidate += 1
+            if m.truck_id in self.truck_busy:
+                continue
+            truck = self.trucks[m.truck_id]
+            th = Thread(match=m, truck=truck, lang=detect_language(truck.notes) if truck.notes else "hinglish")
+            # Opening offer: lower part of the band, never above the shipper's ceiling.
+            th.offer = round(min(m.price_low_inr + 0.25 * (m.fair_price_inr - m.price_low_inr), deal.ceiling), -2)
+            deal.threads[truck.truck_id] = th
+            self.truck_busy[truck.truck_id] = deal.load.load_id
+            L = deal.load
+            self._send(truck.phone, "carrier", truck.truck_id, self._say(
+                "carrier_offer", th.lang, name=truck.owner_name.split()[0], vehicle=truck.vehicle_no or "aapki",
+                origin=L.origin.title(), dest=L.destination.title(), weight=L.weight_tonnes,
+                material=L.material, date=L.pickup_date.strftime("%d %b"), price=th.offer,
+                terms="advance 80%, balance on POD" if L.payment_terms_days == 0
+                else f"{L.payment_terms_days} days"), deal)
+            opened += 1
+        if opened == 0 and not any(t.state == "open" for t in deal.threads.values()):
+            self._exhausted(deal)
+
+    def carrier_reply(self, truck_id: str, text: str):
+        load_id = self.truck_busy.get(truck_id)
+        if not load_id:
+            return
+        deal = self.deals[load_id]
+        th = deal.threads.get(truck_id)
+        if not th or th.state != "open" or deal.state != "searching":
+            return
+        deal.log.append({"dir": "in", "role": "carrier", "ref": truck_id, "text": text})
+        decision, ask = classify_reply(text)
+        if decision == "unclear" and self.llm.online:
+            j = self.llm.understand(text, "reply")
+            decision, ask = j.get("decision", "unclear"), j.get("amount_inr")
+        if decision == "accept":
+            self._book(deal, th, ask if ask and ask <= th.offer else th.offer)
+            return
+        if decision == "reject":
+            th.walked = True
+            self._close(deal, th, "rejected")
+            return
+        if decision == "counter" and ask:
+            th.last_ask = ask
+            th.round += 1
+            if ask <= th.offer:                         # asked for less than offered: take it, honestly
+                self._book(deal, th, ask)
+                return
+            if ask <= deal.ceiling and (ask - th.offer) / ask < 0.015:
+                self._book(deal, th, ask)                # gap under 1.5%: not worth another round
+                return
+            if th.round > MAX_ROUNDS:                    # final figure already given and refused
+                self._close(deal, th, "rejected")
+                return
+            if th.round == MAX_ROUNDS:
+                if ask <= deal.ceiling:
+                    self._book(deal, th, ask)
+                    return
+                th.offer = round(deal.ceiling, -2)
+                self._send(th.truck.phone, "carrier", truck_id,
+                           self._say("carrier_final", th.lang, price=th.offer), deal)
+                return
+            # Concede part of the gap; concede less early (Boulware-style), more later.
+            share = [0.35, 0.55, 0.8][min(th.round - 1, 2)]
+            new = th.offer + share * (min(ask, deal.ceiling) - th.offer)
+            th.offer = round(min(new, deal.ceiling), -2)
+            self._send(th.truck.phone, "carrier", truck_id,
+                       self._say("carrier_counter", th.lang, price=th.offer), deal)
+            return
+        # unclear: repeat the offer once
+        self._send(th.truck.phone, "carrier", truck_id,
+                   self._say("carrier_counter", th.lang, price=th.offer), deal)
+
+    # ------------------------------------------------------------ outcomes
+    def _close(self, deal: Deal, th: Thread, state: str):
+        th.state = "over_cap" if (state == "rejected" and th.last_ask and th.last_ask > deal.ceiling) else state
+        self.truck_busy.pop(th.truck.truck_id, None)
+        if th.state in ("rejected", "over_cap"):
+            self._send(th.truck.phone, "carrier", th.truck.truck_id, self._say("carrier_closed", th.lang), deal)
+        if deal.state == "searching" and not any(t.state == "open" for t in deal.threads.values()):
+            self._open_threads(deal)
+
+    def _best_over_cap(self, deal: Deal):
+        asks = [t for t in deal.threads.values()
+                if t.last_ask and not t.walked and t.state in ("over_cap", "rejected")
+                and t.truck.truck_id not in self.truck_busy]
+        return min(asks, key=lambda t: t.last_ask) if asks else None
+
+    def _exhausted(self, deal: Deal):
+        best = self._best_over_cap(deal)
+        if best:
+            deal.state = "need_approval"
+            self._send(deal.load.phone, "shipper", deal.load.load_id, self._say(
+                "shipper_need_more", deal.lang, ceiling=deal.ceiling, ask=best.last_ask), deal)
+        else:
+            deal.state = "no_trucks"
+            msg = self._say("shipper_no_trucks", deal.lang)
+            history = find_trucks_for_route(deal.load.origin, deal.load.destination, limit=10)
+            if history:
+                msg += "\n\nTrucks that have done this route before:\n" + format_truck_list(history)
+            self._send(deal.load.phone, "shipper", deal.load.load_id, msg, deal)
+
+    def _book(self, deal: Deal, th: Thread, price: float):
+        if deal.state == "booked":
+            return
+        deal.state, deal.booked_truck, deal.price = "booked", th.truck.truck_id, price
+        th.state = "accepted"
+        self.truck_busy[th.truck.truck_id] = deal.load.load_id
+        L, t = deal.load, th.truck
+        self._send(t.phone, "carrier", t.truck_id, self._say(
+            "carrier_confirmed", th.lang, origin=L.origin.title(), dest=L.destination.title(), price=price,
+            date=L.pickup_date.strftime("%d %b"), shipper=L.shipper_name, phone=L.phone), deal)
+        self._send(L.phone, "shipper", L.load_id, self._say(
+            "shipper_booked", deal.lang, vehicle=t.vehicle_no or t.truck_id, owner=t.owner_name,
+            rating=t.rating, origin=L.origin.title(), dest=L.destination.title(), price=price,
+            fee=self._fee(price)), deal)
+        for other in deal.threads.values():
+            if other is not th and other.state == "open":
+                other.state = "lost"
+                self.truck_busy.pop(other.truck.truck_id, None)
+                self._send(other.truck.phone, "carrier", other.truck.truck_id,
+                           self._say("carrier_lost", other.lang), deal)
+
+    # ------------------------------------------------------------ single entry for channels
+    def inbound(self, phone: str, text: str):
+        """Route a message from any channel by sender phone number."""
+        for tid, t in self.trucks.items():
+            if t.phone == phone and tid in self.truck_busy:
+                return self.carrier_reply(tid, text)
+        for lid, d in self.deals.items():
+            if d.load.phone == phone and d.state in ("quoted", "need_approval"):
+                return self.shipper_reply(lid, text)
+        return None
+
+    def retry_waiting(self, new_trucks: list[Truck] | None = None):
+        """Call when fresh trucks arrive: re-run search for loads that found nothing earlier."""
+        self.add_trucks(new_trucks or [])
+        for deal in self.deals.values():
+            if deal.state in ("no_trucks", "waiting_for_trucks"):
+                fresh = [m for m in self.matcher.candidates(deal.load, self.free_trucks(), k=12)
+                         if m.truck_id not in deal.threads]
+                if fresh:
+                    deal.candidates, deal.next_candidate, deal.state = fresh, 0, "searching"
+                    self._open_threads(deal)
+
+    def drain(self):
+        out, self.outbox = self.outbox, []
+        return out

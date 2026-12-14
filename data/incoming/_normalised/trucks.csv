@@ -1,0 +1,74 @@
+truck_id,owner_id,owner_name,phone,vehicle_no,truck_type,capacity_tonnes,current_city,available_date,preferred_destinations,min_rate_per_km,rating,trips_completed,kyc_verified,notes,source
+T-69a8bf0f,O-deepakreddy,Deepak Reddy,+918392180516,GJ13CG8437,container,16.0,ahmedabad,2026-12-11,"['nagpur', 'surat']",,4.5,99,True,,fleet_trucks.xlsx
+T-4813da25,O-maheshpatel,Mahesh Patel,+918321547105,HR09FJ7059,tanker,19.0,gurgaon,2026-12-12,"['bengaluru', 'jaipur']",,4.4,72,True,,fleet_trucks.xlsx
+T-b3eb347e,O-manojgill,Manoj Gill,+917019134768,DL25JH4493,trailer,28.0,delhi,2026-12-13,[],,3.4,32,True,,fleet_trucks.xlsx
+T-16caf00e,O-ravisingh,Ravi Singh,+917718906267,KA35JG9530,open_body,23.0,bengaluru,2026-12-10,"['nashik', 'ludhiana', 'hyderabad']",,4.1,76,True,,fleet_trucks.xlsx
+T-e632c6f1,O-arjunyadav,Arjun Yadav,+919390266056,GJ19HE5645,open_body,25.0,ahmedabad,2026-12-12,[],,4.6,28,True,,fleet_trucks.xlsx
+T-fea6cf20,O-manojnaik,Manoj Naik,+919391096713,MH17DA9574,reefer,10.0,pune,2026-12-11,[],,3.9,17,False,,fleet_trucks.xlsx
+T-d58a5b71,O-deepakkumar,Deepak Kumar,+919423718489,MH39EK7873,container,11.0,mumbai,2026-12-12,['raipur'],,3.7,30,True,,fleet_trucks.xlsx
+T-3bb42d2c,O-rameshkhan,Ramesh Khan,+918609013841,HR42DA1995,open_body,26.0,gurgaon,2026-12-11,['raipur'],,5.0,61,True,,fleet_trucks.xlsx
+T-967e50a2,O-gurpreetsing,Gurpreet Singh,+918937646252,RJ22FH3185,open_body,20.0,ludhiana,2026-12-11,"['raipur', 'chennai', 'kanpur']",,3.4,112,True,,fleet_trucks.xlsx
+T-c65164a1,O-anilkhan,Anil Khan,+919143914754,TN06GK8943,container,10.0,chennai,2026-12-12,"['chennai', 'surat']",,3.8,56,False,,fleet_trucks.xlsx
+T-f3b2e18b,O-salimsharma,Salim Sharma,+918831550569,TN29JE8508,trailer,28.0,coimbatore,2026-12-12,"['coimbatore', 'delhi', 'kanpur']",,4.2,22,True,,fleet_trucks.xlsx
+T-eb4a8e4f,O-sureshkumar,Suresh Kumar,+919940619848,MH19AD9448,tanker,20.0,mumbai,2026-12-10,"['surat', 'bengaluru']",,3.4,81,False,,fleet_trucks.xlsx
+T-3c02fbad,O-sunilkumar,Sunil Kumar,+918765552778,RJ48GD4611,open_body,27.0,jaipur,2026-12-10,"['vapi', 'chennai', 'mumbai']",,4.7,106,True,,fleet_trucks.xlsx
+T-7e23e178,O-rameshsingh,Ramesh Singh,+918623262536,TN41AJ6931,container,15.0,chennai,2026-12-12,"['pune', 'nashik']",,3.8,14,True,,fleet_trucks.xlsx
+T-98f140af,O-rameshverma,Ramesh Verma,+918051325393,TS50CA8516,reefer,12.0,hyderabad,2026-12-11,"['gurgaon', 'nagpur', 'kolkata']",,3.5,96,True,,fleet_trucks.xlsx
+T-afdd773e,O-kuldeepreddy,Kuldeep Reddy,+917817360326,KA36HE8942,reefer,8.0,bengaluru,2026-12-11,[],,4.8,115,True,,fleet_trucks.xlsx
+T-9383e93f,O-maheshpatel,Mahesh Patel,+918248294880,MH46GK3577,container,16.0,nashik,2026-12-11,[],,3.6,117,True,,fleet_trucks.xlsx
+T-3679a135,O-manojnaik,Manoj Naik,+917719884036,MH06FE9649,tanker,23.0,nagpur,2026-12-10,"['jaipur', 'pune', 'coimbatore']",,3.9,63,True,,fleet_trucks.xlsx
+T-ad969a57,O-murugankhan,Murugan Khan,+918151216717,RJ21EG2245,tanker,24.0,lucknow,2026-12-13,"['indore', 'hyderabad', 'kanpur']",,3.4,98,True,,fleet_trucks.xlsx
+T-c25dfb3a,O-murugankhan,Murugan Khan,+918681433615,RJ40CE7160,tanker,20.0,ludhiana,2026-12-13,"['vadodara', 'kolkata']",,3.4,18,False,,fleet_trucks.xlsx
+T-261b89ee,O-kuldeepyadav,Kuldeep Yadav,+918911302166,MH44CC4164,container,12.0,nagpur,2026-12-13,['raipur'],,3.6,18,False,,fleet_trucks.xlsx
+T-2deec3ec,O-kuldeepverma,Kuldeep Verma,+917539804535,MH22GK1252,container,14.0,pune,2026-12-10,"['jaipur', 'hosur', 'bengaluru']",,4.6,105,True,,fleet_trucks.xlsx
+T-b91bb088,O-prakashreddy,Prakash Reddy,+917882938390,KA17JE9982,trailer,26.0,bengaluru,2026-12-11,['nashik'],,4.2,89,True,,fleet_trucks.xlsx
+T-fe7903db,O-anilpatel,Anil Patel,+919988818425,HR24EH3032,open_body,17.0,gurgaon,2026-12-10,"['vapi', 'chennai']",,3.6,73,True,,fleet_trucks.xlsx
+T-f723eec6,O-anilyadav,Anil Yadav,+918224699023,KA12KJ2249,tanker,21.0,bengaluru,2026-12-10,['hosur'],,3.9,72,True,,fleet_trucks.xlsx
+T-5b484eb7,O-ravireddy,Ravi Reddy,+919026791756,GJ34CE4999,open_body,28.0,vapi,2026-12-12,"['vadodara', 'ludhiana', 'surat']",,4.2,115,False,,fleet_trucks.xlsx
+T-b50c7980,O-salimyadav,Salim Yadav,+918966954913,GJ34GG1396,open_body,23.0,ahmedabad,2026-12-11,"['pune', 'nashik', 'surat']",,4.1,30,False,,fleet_trucks.xlsx
+T-ea456e55,O-maheshverma,Mahesh Verma,+919369111821,HR16BF9948,open_body,16.0,gurgaon,2026-12-12,['hyderabad'],,3.2,22,True,,fleet_trucks.xlsx
+T-f365549a,O-ravisharma,Ravi Sharma,+919407545727,KA34GC6840,container,10.0,bengaluru,2026-12-12,[],,3.6,107,True,,fleet_trucks.xlsx
+T-25fff4c1,O-prakashsharm,Prakash Sharma,+919145462576,MH12JD9734,container,9.0,pune,2026-12-11,"['surat', 'jaipur']",,3.7,92,True,,fleet_trucks.xlsx
+T-eb20f8a5,O-ravikumar,Ravi Kumar,+919423421717,RJ18FJ2896,trailer,25.0,kanpur,2026-12-10,"['coimbatore', 'nagpur']",,4.0,72,True,,fleet_trucks.xlsx
+T-fe0b737a,O-vijaykumar,Vijay Kumar,+919220979607,RJ49DD3938,open_body,18.0,kanpur,2026-12-10,"['bengaluru', 'vapi']",,4.1,4,False,,fleet_trucks.xlsx
+T-bea2d3ce,O-rajeshsingh,Rajesh Singh,+917637843478,HR41JJ3849,open_body,25.0,gurgaon,2026-12-13,"['pune', 'jaipur']",,4.3,91,True,,fleet_trucks.xlsx
+T-83c7d802,O-sunilgill,Sunil Gill,+917740112989,KA12FC1291,trailer,27.0,bengaluru,2026-12-10,"['ludhiana', 'pune']",,4.5,104,False,,fleet_trucks.xlsx
+T-dbd064e0,O-gurpreetkuma,Gurpreet Kumar,+919643279705,GJ50EK9164,reefer,11.0,ahmedabad,2026-12-12,['pune'],,3.4,96,False,,fleet_trucks.xlsx
+T-f026c3ce,O-rameshsharma,Ramesh Sharma,+918821684761,TS48HJ1642,open_body,26.0,hyderabad,2026-12-11,"['nagpur', 'surat']",,4.2,30,True,,fleet_trucks.xlsx
+T-9a0c6e06,O-harjeetyadav,Harjeet Yadav,+919690599276,HR15FE6522,container,13.0,gurgaon,2026-12-13,[],,3.6,44,True,,fleet_trucks.xlsx
+T-964bbd57,O-harjeetverma,Harjeet Verma,+918477727386,KA11HD7557,open_body,17.0,bengaluru,2026-12-10,"['chennai', 'nagpur']",,4.3,66,True,,fleet_trucks.xlsx
+T-6bd29996,O-vijaysingh,Vijay Singh,+918025231056,TN33GK4564,reefer,8.0,hosur,2026-12-13,"['nagpur', 'hosur']",,4.4,38,True,,fleet_trucks.xlsx
+T-ed7fab9d,O-baldevverma,Baldev Verma,+919034667828,MH32AD3471,trailer,30.0,nashik,2026-12-13,"['delhi', 'jaipur', 'nagpur']",,4.2,57,True,,fleet_trucks.xlsx
+T-53b705c1,O-arjunreddy,Arjun Reddy,+918932007904,DL34FD2681,open_body,19.0,delhi,2026-12-12,[],,4.9,111,True,,fleet_trucks.xlsx
+T-5cd1f2ff,O-sunilyadav,Sunil Yadav,+918654743263,TN06GB7429,open_body,28.0,hosur,2026-12-11,"['vapi', 'indore']",,4.1,95,True,,fleet_trucks.xlsx
+T-43b6f81c,O-rameshgill,Ramesh Gill,+919516406794,TS31KE6054,container,12.0,hyderabad,2026-12-12,[],,3.2,44,True,,fleet_trucks.xlsx
+T-9a73d4a2,O-salimreddy,Salim Reddy,+919931098696,RJ17CH7298,open_body,20.0,lucknow,2026-12-10,"['vadodara', 'kolkata', 'pune']",,4.6,87,False,,fleet_trucks.xlsx
+T-d81bbfd2,O-imranverma,Imran Verma,+919434338086,RJ32FH1345,open_body,19.0,lucknow,2026-12-13,[],,4.3,71,False,,fleet_trucks.xlsx
+T-e699a804,O-salimsharma,Salim Sharma,+917623225979,GJ17FB1317,tanker,20.0,vapi,2026-12-13,"['chennai', 'vapi']",,4.2,30,False,,fleet_trucks.xlsx
+T-8a5ddbbc,O-gurpreetsing,Gurpreet Singh,+919417870296,MH21CJ3064,open_body,16.0,pune,2026-12-12,"['kolkata', 'hosur']",,4.5,88,True,,fleet_trucks.xlsx
+T-1cab6ce4,O-harjeetverma,Harjeet Verma,+919962942236,TN24FC6469,open_body,19.0,hosur,2026-12-11,[],,4.0,88,True,,fleet_trucks.xlsx
+T-6976c9e0,O-imranyadav,Imran Yadav,+919103458165,TN27EG7335,open_body,24.0,coimbatore,2026-12-13,['chennai'],,3.3,56,False,,fleet_trucks.xlsx
+T-2ddf9ecc,O-ravigill,Ravi Gill,+917384272184,GJ26KG3326,open_body,22.0,vadodara,2026-12-10,['bengaluru'],,4.8,34,False,,fleet_trucks.xlsx
+T-ca9e3d80,O-prakashsingh,Prakash Singh,+918358480210,TS18GE6277,trailer,26.0,hyderabad,2026-12-10,['bengaluru'],,4.1,100,True,,fleet_trucks.xlsx
+T-739f2c54,O-murugangill,Murugan Gill,+917038994434,GJ31AG6757,tanker,24.0,ahmedabad,2026-12-13,[],,3.5,3,True,,fleet_trucks.xlsx
+T-693ec350,O-rameshkumar,Ramesh Kumar,+918187031508,RJ44BE6880,trailer,28.0,indore,2026-12-13,"['hyderabad', 'coimbatore', 'vapi']",,4.6,98,True,,fleet_trucks.xlsx
+T-75757b5f,O-rameshverma,Ramesh Verma,+919356584575,HR46GE1384,container,11.0,gurgaon,2026-12-10,"['lucknow', 'surat']",,3.7,27,False,,fleet_trucks.xlsx
+T-2f788018,O-harjeetpatel,Harjeet Patel,+918122552600,RJ04CJ5988,open_body,24.0,ludhiana,2026-12-10,"['surat', 'bengaluru', 'coimbatore']",,4.7,97,True,,fleet_trucks.xlsx
+T-089807f6,O-ravireddy,Ravi Reddy,+918737624165,TN21BK2775,container,12.0,chennai,2026-12-10,['raipur'],,4.4,116,False,,fleet_trucks.xlsx
+T-327607d7,O-maheshkumar,Mahesh Kumar,+917117676683,RJ40KF8200,container,16.0,ludhiana,2026-12-10,[],,4.2,57,True,,fleet_trucks.xlsx
+T-f0b8708e,O-murugannaik,Murugan Naik,+918495378602,GJ39AF3489,open_body,17.0,ahmedabad,2026-12-11,['raipur'],,4.6,18,True,,fleet_trucks.xlsx
+T-6c82d737,O-rajeshyadav,Rajesh Yadav,+917548573806,RJ33EE2062,tanker,21.0,jaipur,2026-12-12,['ahmedabad'],,3.4,56,True,,fleet_trucks.xlsx
+T-e4acd3f3,O-imranreddy,Imran Reddy,+919150534162,DL32AJ2076,open_body,16.0,delhi,2026-12-13,"['ahmedabad', 'raipur', 'jaipur']",,4.2,40,False,,fleet_trucks.xlsx
+T-7d97655c,O-salimreddy,Salim Reddy,+917493322297,KA43GG1251,open_body,18.0,bengaluru,2026-12-12,[],,3.7,44,False,,fleet_trucks.xlsx
+T-8e8a8ccb,O-harjeetreddy,Harjeet Reddy,+918632146596,MH20DA2130,trailer,32.0,mumbai,2026-12-11,[],,4.9,44,False,,fleet_trucks.xlsx
+T-01b191c7,O-arjunsingh,Arjun Singh,+918173763693,GJ16HK2926,reefer,8.0,ahmedabad,2026-12-12,"['bengaluru', 'hyderabad', 'kanpur']",,4.0,34,True,,fleet_trucks.xlsx
+T-15e8ffb2,O-maheshreddy,Mahesh Reddy,+919946645191,MH44KD1247,reefer,11.0,mumbai,2026-12-11,[],,4.6,2,True,,fleet_trucks.xlsx
+T-913eac12,O-deepakpatel,Deepak Patel,+918857903066,MH02CH2188,container,15.0,mumbai,2026-12-10,[],,3.3,59,False,,fleet_trucks.xlsx
+T-1381d533,O-deepakpatel,Deepak Patel,+917611029471,RJ34KD9148,container,14.0,ludhiana,2026-12-11,[],,3.9,46,True,,fleet_trucks.xlsx
+T-f0effcca,O-manojsingh,Manoj Singh,+918891193218,MH27JJ9743,container,11.0,mumbai,2026-12-12,"['indore', 'kanpur']",,3.9,6,True,,fleet_trucks.xlsx
+T-7ec029c5,O-imransingh,Imran Singh,+917229826991,KA11JB8526,trailer,25.0,bengaluru,2026-12-11,['surat'],,4.5,91,True,,fleet_trucks.xlsx
+T-9b74c396,O-manojnaik,Manoj Naik,+918806641348,RJ34KA7634,open_body,26.0,kanpur,2026-12-13,"['nashik', 'jaipur']",,4.4,113,False,,fleet_trucks.xlsx
+T-8343c7b1,O-vijaysharma,Vijay Sharma,+918167656571,HR07GE5381,open_body,20.0,gurgaon,2026-12-10,['hosur'],,3.9,41,True,,fleet_trucks.xlsx
+T-e29ef081,O-sanjaytransp,Sanjay Transport,+919820011223,MH04KL7781,container,15.0,mumbai,2026-12-11,"['delhi', 'jaipur']",,4.0,0,False,"Gaadi khali MH 04 KL 7781 32ft SXL at Bhiwandi, available today. Return Delhi / Jaipur side. 9820011223",whatsapp
+T-6447f485,O-gillroadline,Gill Roadlines,,PB10HX4410,open_body,25.0,ludhiana,2026-12-12,"['mumbai', 'pune']",,4.0,0,False,"Truck available PB 10 HX 4410 open body 25 ton at Ludhiana, kal se free, going towards Mumbai, Pune",whatsapp
+T-1e79a137,O-reddycarrier,Reddy Carriers,+919000012345,TS08UA3321,container,15.0,hyderabad,2026-12-11,"['chennai', 'bengaluru']",,4.0,0,False,"Empty container TS 08 UA 3321 20 ft at Hyderabad today, return Chennai or Bengaluru. 9000012345",whatsapp

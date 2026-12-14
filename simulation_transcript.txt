@@ -1,0 +1,244 @@
+→ shipper   [L-f37d6223] For Vadodara → Coimbatore, 18.0 t, tanker, pickup 12 Dec: today's market range is ₹104,100–₹121,900. Expected booking around ₹113,700, plus a flat platform fee of 2.5% shown openly. 2 suitable truck(s) nearby. Shall I start booking within ₹121,900?
+← shipper   [L-f37d6223] ok, go ahead
+→ carrier   [T-5b87c265] Namaste Murugan ji. Aapki gaadi GJ31AG6757 ke paas load hai: Vadodara → Coimbatore, 18.0 ton paper rolls, loading 12 Dec. Bhada: ₹106,500 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-5b87c265] ok
+→ carrier   [T-663307c1] Namaste Salim ji. Aapki gaadi GJ17FB1317 ke paas load hai: Vadodara → Coimbatore, 18.0 ton paper rolls, loading 12 Dec. Bhada: ₹106,500 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+→ carrier   [T-5b87c265] Booking pakki ✅ Vadodara → Coimbatore, ₹106,500. Loading 12 Dec ko Vardhman Yarns par. Contact: +912174218090. Driver ka number bhej dijiye.
+→ shipper   [L-f37d6223] Truck booked ✅ GJ31AG6757 (Murugan Gill, rated 3.5/5) for Vadodara → Coimbatore at ₹106,500 + fee ₹2,660. Driver contact will follow.
+→ carrier   [T-663307c1] Maaf kijiye, ye load abhi book ho gaya. Agla load aapke route par bhejenge.
+→ shipper   [L-cf873264] For Lucknow → Mumbai, 13.1 t, tanker, pickup 12 Dec: today's market range is ₹98,800–₹115,200. Expected booking around ₹110,300, plus a flat platform fee of 2.5% shown openly. 1 suitable truck(s) nearby. Shall I start booking within ₹115,200?
+← shipper   [L-cf873264] ok, go ahead
+→ carrier   [T-ad1258c9] Namaste Murugan ji. Aapki gaadi RJ21EG2245 ke paas load hai: Lucknow → Mumbai, 13.1 ton tiles, loading 12 Dec. Bhada: ₹101,700 (payment 15 days). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-ad1258c9] kam se kam 123 hazar
+→ carrier   [T-ad1258c9] Dhanyavaad. Is trip ke liye ₹106,400 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-ad1258c9] No, not available
+→ carrier   [T-ad1258c9] Theek hai, dhanyavaad. Aapke route ka agla load aate hi bhejenge.
+→ shipper   [L-cf873264] No suitable truck is nearby right now. Your load is kept active and owners heading this way will be contacted as they become free.
+→ shipper   [L-bfe324de] For Coimbatore → Ahmedabad, 7.8 t, reefer, pickup 13 Dec: today's market range is ₹146,600–₹184,600. Expected booking around ₹170,100, plus a flat platform fee of 2.5% shown openly. 2 suitable truck(s) nearby. Shall I start booking within ₹184,600?
+← shipper   [L-bfe324de] ok, go ahead
+→ carrier   [T-d2892361] Namaste Vijay ji. Aapki gaadi TN33GK4564 ke paas load hai: Coimbatore → Ahmedabad, 7.8 ton plastic granules, loading 13 Dec. Bhada: ₹152,500 (payment 15 days). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-d2892361] kam se kam 190 hazar
+→ carrier   [T-38693ee1] Namaste Kuldeep ji. Aapki gaadi KA36HE8942 ke paas load hai: Coimbatore → Ahmedabad, 7.8 ton plastic granules, loading 13 Dec. Bhada: ₹152,500 (payment 15 days). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-38693ee1] ₹195,500 dedo bhai
+→ carrier   [T-d2892361] Dhanyavaad. Is trip ke liye ₹163,700 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-d2892361] kam se kam 181 hazar
+→ carrier   [T-38693ee1] Dhanyavaad. Is trip ke liye ₹163,700 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-38693ee1] ok chalega
+→ carrier   [T-d2892361] Dhanyavaad. Is trip ke liye ₹173,200 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+→ carrier   [T-38693ee1] Booking pakki ✅ Coimbatore → Ahmedabad, ₹163,700. Loading 13 Dec ko Apex Auto Components par. Contact: +911461003300. Driver ka number bhej dijiye.
+→ shipper   [L-bfe324de] Truck booked ✅ KA36HE8942 (Kuldeep Reddy, rated 4.8/5) for Coimbatore → Ahmedabad at ₹163,700 + fee ₹4,090. Driver contact will follow.
+→ carrier   [T-d2892361] Maaf kijiye, ye load abhi book ho gaya. Agla load aapke route par bhejenge.
+→ shipper   [L-404a9141] For Ludhiana → Ahmedabad, 25.7 t, trailer, pickup 13 Dec: today's market range is ₹96,200–₹120,000. Expected booking around ₹108,800, plus a flat platform fee of 2.5% shown openly. 1 suitable truck(s) nearby. Shall I start booking within ₹120,000?
+← shipper   [L-404a9141] ok, go ahead
+→ carrier   [T-ee6c9ff1] Namaste Manoj ji. Aapki gaadi DL25JH4493 ke paas load hai: Ludhiana → Ahmedabad, 25.7 ton paper rolls, loading 13 Dec. Bhada: ₹99,400 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-ee6c9ff1] 123k lagega
+→ carrier   [T-ee6c9ff1] Dhanyavaad. Is trip ke liye ₹106,600 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-ee6c9ff1] 118300 final
+→ carrier   [T-ee6c9ff1] Dhanyavaad. Is trip ke liye ₹113,000 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-ee6c9ff1] ok chalega
+→ carrier   [T-ee6c9ff1] Booking pakki ✅ Ludhiana → Ahmedabad, ₹113,000. Loading 13 Dec ko Bharat Agro Foods par. Contact: +912310077280. Driver ka number bhej dijiye.
+→ shipper   [L-404a9141] Truck booked ✅ DL25JH4493 (Manoj Gill, rated 3.4/5) for Ludhiana → Ahmedabad at ₹113,000 + fee ₹2,820. Driver contact will follow.
+→ shipper   [L-435fe767] No suitable truck is nearby right now. Your load is kept active and owners heading this way will be contacted as they become free.
+→ shipper   [L-5b44c0d5] For Mumbai → Lucknow, 19.1 t, open body, pickup 11 Dec: today's market range is ₹82,800–₹96,200. Expected booking around ₹87,800, plus a flat platform fee of 2.5% shown openly. 2 suitable truck(s) nearby. Shall I start booking within ₹96,200?
+← shipper   [L-5b44c0d5] ok, go ahead
+→ carrier   [T-58ae5a6f] Namaste Harjeet ji. Aapki gaadi MH20DA2130 ke paas load hai: Mumbai → Lucknow, 19.1 ton plastic granules, loading 11 Dec. Bhada: ₹84,000 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-58ae5a6f] kam se kam 105 hazar
+→ carrier   [T-9afabc1c] Namaste Ravi ji. Aapki gaadi GJ34CE4999 ke paas load hai: Mumbai → Lucknow, 19.1 ton plastic granules, loading 11 Dec. Bhada: ₹84,000 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-9afabc1c] kam se kam 110 hazar
+→ carrier   [T-58ae5a6f] Dhanyavaad. Is trip ke liye ₹88,300 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-58ae5a6f] ₹100,300 dedo bhai
+→ carrier   [T-9afabc1c] Dhanyavaad. Is trip ke liye ₹88,300 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-9afabc1c] 102100 final
+→ carrier   [T-58ae5a6f] Dhanyavaad. Is trip ke liye ₹92,600 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-58ae5a6f] 95k lagega
+→ carrier   [T-9afabc1c] Dhanyavaad. Is trip ke liye ₹92,600 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+→ carrier   [T-58ae5a6f] Booking pakki ✅ Mumbai → Lucknow, ₹95,000. Loading 11 Dec ko Kaveri Textiles par. Contact: +919559729790. Driver ka number bhej dijiye.
+→ shipper   [L-5b44c0d5] Truck booked ✅ MH20DA2130 (Harjeet Reddy, rated 4.9/5) for Mumbai → Lucknow at ₹95,000 + fee ₹2,380. Driver contact will follow.
+→ carrier   [T-9afabc1c] Maaf kijiye, ye load abhi book ho gaya. Agla load aapke route par bhejenge.
+→ shipper   [L-2580beff] No suitable truck is nearby right now. Your load is kept active and owners heading this way will be contacted as they become free.
+→ shipper   [L-bb92658a] For Nagpur → Ludhiana, 18.1 t, tanker, pickup 12 Dec: today's market range is ₹93,100–₹109,500. Expected booking around ₹103,000, plus a flat platform fee of 2.5% shown openly. 1 suitable truck(s) nearby. Shall I start booking within ₹109,500?
+← shipper   [L-bb92658a] ok, go ahead
+→ carrier   [T-a2b366f4] Namaste Manoj ji. Aapki gaadi MH06FE9649 ke paas load hai: Nagpur → Ludhiana, 18.1 ton tiles, loading 12 Dec. Bhada: ₹95,600 (payment 15 days). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-a2b366f4] ok
+→ carrier   [T-a2b366f4] Booking pakki ✅ Nagpur → Ludhiana, ₹95,600. Loading 12 Dec ko Ganesh Steel Tubes par. Contact: +917899143300. Driver ka number bhej dijiye.
+→ shipper   [L-bb92658a] Truck booked ✅ MH06FE9649 (Manoj Naik, rated 3.9/5) for Nagpur → Ludhiana at ₹95,600 + fee ₹2,390. Driver contact will follow.
+→ shipper   [L-f31e1d30] For Vadodara → Indore, 5.2 t, container, pickup 12 Dec: today's market range is ₹18,900–₹24,800. Expected booking around ₹19,500, plus a flat platform fee of 2.5% shown openly. 2 suitable truck(s) nearby. Shall I start booking within ₹19,000?
+← shipper   [L-f31e1d30] ok, go ahead
+→ carrier   [T-c72b262a] Namaste Deepak ji. Aapki gaadi GJ13CG8437 ke paas load hai: Vadodara → Indore, 5.2 ton auto parts, loading 12 Dec. Bhada: ₹19,000 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-c72b262a] kam se kam 24 hazar
+→ carrier   [T-cafcf176] Namaste Mahesh ji. Aapki gaadi MH46GK3577 ke paas load hai: Vadodara → Indore, 5.2 ton auto parts, loading 12 Dec. Bhada: ₹19,000 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-cafcf176] ₹22,700 dedo bhai
+→ carrier   [T-c72b262a] Dhanyavaad. Is trip ke liye ₹19,000 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-c72b262a] 22900 final
+→ carrier   [T-cafcf176] Dhanyavaad. Is trip ke liye ₹19,000 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-cafcf176] 21k lagega
+→ carrier   [T-c72b262a] Dhanyavaad. Is trip ke liye ₹19,000 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-c72b262a] 21200 final
+→ carrier   [T-cafcf176] Dhanyavaad. Is trip ke liye ₹19,000 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-cafcf176] ₹20,100 dedo bhai
+→ carrier   [T-c72b262a] ₹19,000 final hai, party ne approve kiya hai. Lock karne ke liye OK bhejiye.
+← carrier   [T-c72b262a] 20400 final
+→ carrier   [T-cafcf176] ₹19,000 final hai, party ne approve kiya hai. Lock karne ke liye OK bhejiye.
+← carrier   [T-cafcf176] 20k lagega
+→ carrier   [T-c72b262a] Theek hai, dhanyavaad. Aapke route ka agla load aate hi bhejenge.
+→ carrier   [T-cafcf176] Theek hai, dhanyavaad. Aapke route ka agla load aate hi bhejenge.
+→ shipper   [L-f31e1d30] No truck accepted within ₹19,000. The lowest ask received is ₹20,000. Shall I book at ₹20,000, or wait for more trucks?
+← shipper   [L-f31e1d30] ok book it
+→ carrier   [T-cafcf176] ₹20,000 final hai, party ne approve kiya hai. Lock karne ke liye OK bhejiye.
+← carrier   [T-cafcf176] Done, confirm karo
+→ carrier   [T-cafcf176] Booking pakki ✅ Vadodara → Indore, ₹20,000. Loading 12 Dec ko Om Ceramics par. Contact: +918929007540. Driver ka number bhej dijiye.
+→ shipper   [L-f31e1d30] Truck booked ✅ MH46GK3577 (Mahesh Patel, rated 3.6/5) for Vadodara → Indore at ₹20,000 + fee ₹500. Driver contact will follow.
+→ shipper   [L-c254ad9a] For Nashik → Ahmedabad, 6.0 t, reefer, pickup 11 Dec: today's market range is ₹39,600–₹44,200. Expected booking around ₹40,800, plus a flat platform fee of 2.5% shown openly. 2 suitable truck(s) nearby. Shall I start booking within ₹44,200?
+← shipper   [L-c254ad9a] ok, go ahead
+→ carrier   [T-0248efee] Namaste Mahesh ji. Aapki gaadi MH44KD1247 ke paas load hai: Nashik → Ahmedabad, 6.0 ton machinery, loading 11 Dec. Bhada: ₹39,900 (payment 15 days). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-0248efee] 50k lagega
+→ carrier   [T-5ffaa193] Namaste Manoj ji. Aapki gaadi MH17DA9574 ke paas load hai: Nashik → Ahmedabad, 6.0 ton machinery, loading 11 Dec. Bhada: ₹39,900 (payment 15 days). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-5ffaa193] ok chalega
+→ carrier   [T-0248efee] Dhanyavaad. Is trip ke liye ₹41,400 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+→ carrier   [T-5ffaa193] Booking pakki ✅ Nashik → Ahmedabad, ₹39,900. Loading 11 Dec ko Delta Electricals par. Contact: +912551716070. Driver ka number bhej dijiye.
+→ shipper   [L-c254ad9a] Truck booked ✅ MH17DA9574 (Manoj Naik, rated 3.9/5) for Nashik → Ahmedabad at ₹39,900 + fee ₹1,000. Driver contact will follow.
+→ carrier   [T-0248efee] Maaf kijiye, ye load abhi book ho gaya. Agla load aapke route par bhejenge.
+→ shipper   [L-5596b2a4] No suitable truck is nearby right now. Your load is kept active and owners heading this way will be contacted as they become free.
+→ shipper   [L-4c966d6c] For Nashik → Mumbai, 17.6 t, open body, pickup 14 Dec: today's market range is ₹9,900–₹12,000. Expected booking around ₹10,700, plus a flat platform fee of 2.5% shown openly. 3 suitable truck(s) nearby. Shall I start booking within ₹10,000?
+← shipper   [L-4c966d6c] ok, go ahead
+→ carrier   [T-421085d5] Namaste Baldev ji. Aapki gaadi MH32AD3471 ke paas load hai: Nashik → Mumbai, 17.6 ton pharma cartons, loading 14 Dec. Bhada: ₹10,000 (payment 15 days). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-421085d5] 11k lagega
+→ carrier   [T-9afabc1c] Namaste Ravi ji. Aapki gaadi GJ34CE4999 ke paas load hai: Nashik → Mumbai, 17.6 ton pharma cartons, loading 14 Dec. Bhada: ₹10,000 (payment 15 days). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-9afabc1c] ok chalega
+→ carrier   [T-8b3883c3] Namaste Ravi ji. Aapki gaadi GJ26KG3326 ke paas load hai: Nashik → Mumbai, 17.6 ton pharma cartons, loading 14 Dec. Bhada: ₹10,000 (payment 15 days). Aapse koi commission nahi liya jayega. Book karein?
+→ carrier   [T-421085d5] Dhanyavaad. Is trip ke liye ₹10,000 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+→ carrier   [T-9afabc1c] Booking pakki ✅ Nashik → Mumbai, ₹10,000. Loading 14 Dec ko Vardhman Yarns par. Contact: +913825773560. Driver ka number bhej dijiye.
+→ shipper   [L-4c966d6c] Truck booked ✅ GJ34CE4999 (Ravi Reddy, rated 4.2/5) for Nashik → Mumbai at ₹10,000 + fee ₹250. Driver contact will follow.
+→ carrier   [T-421085d5] Maaf kijiye, ye load abhi book ho gaya. Agla load aapke route par bhejenge.
+→ carrier   [T-8b3883c3] Maaf kijiye, ye load abhi book ho gaya. Agla load aapke route par bhejenge.
+→ shipper   [L-14b853ba] For Jaipur → Kolkata, 16.3 t, open body, pickup 12 Dec: today's market range is ₹87,300–₹104,100. Expected booking around ₹90,200, plus a flat platform fee of 2.5% shown openly. 6 suitable truck(s) nearby. Shall I start booking within ₹90,000?
+← shipper   [L-14b853ba] ok, go ahead
+→ carrier   [T-4e3a51df] Namaste Sunil ji. Aapki gaadi RJ48GD4611 ke paas load hai: Jaipur → Kolkata, 16.3 ton cables, loading 12 Dec. Bhada: ₹88,000 (payment 15 days). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-4e3a51df] 108100 final
+→ carrier   [T-2919f8a8] Namaste Arjun ji. Aapki gaadi DL34FD2681 ke paas load hai: Jaipur → Kolkata, 16.3 ton cables, loading 12 Dec. Bhada: ₹88,000 (payment 15 days). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-2919f8a8] ₹108,400 dedo bhai
+→ carrier   [T-361fa40c] Namaste Ramesh ji. Aapki gaadi HR42DA1995 ke paas load hai: Jaipur → Kolkata, 16.3 ton cables, loading 12 Dec. Bhada: ₹88,000 (payment 15 days). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-361fa40c] 113k lagega
+→ carrier   [T-4e3a51df] Dhanyavaad. Is trip ke liye ₹88,700 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-4e3a51df] ₹101,100 dedo bhai
+→ carrier   [T-2919f8a8] Dhanyavaad. Is trip ke liye ₹88,700 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-2919f8a8] kam se kam 101 hazar
+→ carrier   [T-361fa40c] Dhanyavaad. Is trip ke liye ₹88,700 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-361fa40c] No, not available
+→ carrier   [T-4e3a51df] Dhanyavaad. Is trip ke liye ₹89,400 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-4e3a51df] 94200 final
+→ carrier   [T-2919f8a8] Dhanyavaad. Is trip ke liye ₹89,400 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-2919f8a8] ₹93,300 dedo bhai
+→ carrier   [T-361fa40c] Theek hai, dhanyavaad. Aapke route ka agla load aate hi bhejenge.
+→ carrier   [T-4e3a51df] ₹90,000 final hai, party ne approve kiya hai. Lock karne ke liye OK bhejiye.
+← carrier   [T-4e3a51df] 91k lagega
+→ carrier   [T-2919f8a8] ₹90,000 final hai, party ne approve kiya hai. Lock karne ke liye OK bhejiye.
+← carrier   [T-2919f8a8] theek hai 👍
+→ carrier   [T-4e3a51df] Theek hai, dhanyavaad. Aapke route ka agla load aate hi bhejenge.
+→ carrier   [T-2919f8a8] Booking pakki ✅ Jaipur → Kolkata, ₹90,000. Loading 12 Dec ko Shree Polymers par. Contact: +911421774360. Driver ka number bhej dijiye.
+→ shipper   [L-14b853ba] Truck booked ✅ DL34FD2681 (Arjun Reddy, rated 4.9/5) for Jaipur → Kolkata at ₹90,000 + fee ₹2,250. Driver contact will follow.
+→ shipper   [L-2e142fca] For Vapi → Bengaluru, 10.7 t, reefer, pickup 14 Dec: today's market range is ₹108,000–₹124,400. Expected booking around ₹120,700, plus a flat platform fee of 2.5% shown openly. 1 suitable truck(s) nearby. Shall I start booking within ₹124,400?
+← shipper   [L-2e142fca] ok, go ahead
+→ carrier   [T-0248efee] Namaste Mahesh ji. Aapki gaadi MH44KD1247 ke paas load hai: Vapi → Bengaluru, 10.7 ton pharma cartons, loading 14 Dec. Bhada: ₹111,200 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-0248efee] kam se kam 137 hazar
+→ carrier   [T-0248efee] Dhanyavaad. Is trip ke liye ₹115,800 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-0248efee] ok
+→ carrier   [T-0248efee] Booking pakki ✅ Vapi → Bengaluru, ₹115,800. Loading 14 Dec ko Sunrise Pharma par. Contact: +910495490260. Driver ka number bhej dijiye.
+→ shipper   [L-2e142fca] Truck booked ✅ MH44KD1247 (Mahesh Reddy, rated 4.6/5) for Vapi → Bengaluru at ₹115,800 + fee ₹2,900. Driver contact will follow.
+→ shipper   [L-6fc10c1f] No suitable truck is nearby right now. Your load is kept active and owners heading this way will be contacted as they become free.
+→ shipper   [L-61dd24db] No suitable truck is nearby right now. Your load is kept active and owners heading this way will be contacted as they become free.
+→ shipper   [L-f1ed5ba4] No suitable truck is nearby right now. Your load is kept active and owners heading this way will be contacted as they become free.
+→ shipper   [L-0e7f3283] For Nagpur → Nashik, 8.1 t, container, pickup 14 Dec: today's market range is ₹40,900–₹49,400. Expected booking around ₹42,400, plus a flat platform fee of 2.5% shown openly. 1 suitable truck(s) nearby. Shall I start booking within ₹48,000?
+← shipper   [L-0e7f3283] ok, go ahead
+→ carrier   [T-c7c30e02] Namaste Kuldeep ji. Aapki gaadi MH44CC4164 ke paas load hai: Nagpur → Nashik, 8.1 ton cables, loading 14 Dec. Bhada: ₹41,300 (payment 7 days). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-c7c30e02] ok chalega
+→ carrier   [T-c7c30e02] Booking pakki ✅ Nagpur → Nashik, ₹41,300. Loading 14 Dec ko Ganesh Steel Tubes par. Contact: +912887791370. Driver ka number bhej dijiye.
+→ shipper   [L-0e7f3283] Truck booked ✅ MH44CC4164 (Kuldeep Yadav, rated 3.6/5) for Nagpur → Nashik at ₹41,300 + fee ₹1,030. Driver contact will follow.
+→ shipper   [L-c1be6ba5] For Coimbatore → Raipur, 19.9 t, open body, pickup 13 Dec: today's market range is ₹81,800–₹101,600. Expected booking around ₹84,300, plus a flat platform fee of 2.5% shown openly. 7 suitable truck(s) nearby. Shall I start booking within ₹101,600?
+← shipper   [L-c1be6ba5] ok, go ahead
+→ carrier   [T-f5fc22d9] Namaste Imran ji. Aapki gaadi TN27EG7335 ke paas load hai: Coimbatore → Raipur, 19.9 ton cables, loading 13 Dec. Bhada: ₹82,400 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-f5fc22d9] kam se kam 103 hazar
+→ carrier   [T-49c49004] Namaste Salim ji. Aapki gaadi TN29JE8508 ke paas load hai: Coimbatore → Raipur, 19.9 ton cables, loading 13 Dec. Bhada: ₹82,400 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-49c49004] kam se kam 101 hazar
+→ carrier   [T-063edeb6] Namaste Sunil ji. Aapki gaadi TN06GB7429 ke paas load hai: Coimbatore → Raipur, 19.9 ton cables, loading 13 Dec. Bhada: ₹82,400 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-063edeb6] 107k lagega
+→ carrier   [T-f5fc22d9] Dhanyavaad. Is trip ke liye ₹89,100 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-f5fc22d9] ok
+→ carrier   [T-49c49004] Dhanyavaad. Is trip ke liye ₹88,900 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+→ carrier   [T-063edeb6] Dhanyavaad. Is trip ke liye ₹89,100 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+→ carrier   [T-f5fc22d9] Booking pakki ✅ Coimbatore → Raipur, ₹89,100. Loading 13 Dec ko Kiran Paper Mills par. Contact: +919428849736. Driver ka number bhej dijiye.
+→ shipper   [L-c1be6ba5] Truck booked ✅ TN27EG7335 (Imran Yadav, rated 3.3/5) for Coimbatore → Raipur at ₹89,100 + fee ₹2,230. Driver contact will follow.
+→ carrier   [T-49c49004] Maaf kijiye, ye load abhi book ho gaya. Agla load aapke route par bhejenge.
+→ carrier   [T-063edeb6] Maaf kijiye, ye load abhi book ho gaya. Agla load aapke route par bhejenge.
+→ shipper   [L-9ad22bfa] No suitable truck is nearby right now. Your load is kept active and owners heading this way will be contacted as they become free.
+→ shipper   [L-291a583d] No suitable truck is nearby right now. Your load is kept active and owners heading this way will be contacted as they become free.
+→ shipper   [L-f9fe454f] For Surat → Nashik, 9.3 t, reefer, pickup 13 Dec: today's market range is ₹18,900–₹24,000. Expected booking around ₹22,100, plus a flat platform fee of 2.5% shown openly. 1 suitable truck(s) nearby. Shall I start booking within ₹24,000?
+← shipper   [L-f9fe454f] ok, go ahead
+→ carrier   [T-128ffe88] Namaste Gurpreet ji. Aapki gaadi GJ50EK9164 ke paas load hai: Surat → Nashik, 9.3 ton cables, loading 13 Dec. Bhada: ₹19,700 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-128ffe88] ₹27,500 dedo bhai
+→ carrier   [T-128ffe88] Dhanyavaad. Is trip ke liye ₹21,200 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-128ffe88] 26k lagega
+→ carrier   [T-128ffe88] Dhanyavaad. Is trip ke liye ₹22,700 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-128ffe88] 24900 final
+→ carrier   [T-128ffe88] ₹24,000 final hai, party ne approve kiya hai. Lock karne ke liye OK bhejiye.
+← carrier   [T-128ffe88] kam se kam 24 hazar
+→ carrier   [T-128ffe88] Booking pakki ✅ Surat → Nashik, ₹24,000. Loading 13 Dec ko Bharat Agro Foods par. Contact: +919668928383. Driver ka number bhej dijiye.
+→ shipper   [L-f9fe454f] Truck booked ✅ GJ50EK9164 (Gurpreet Kumar, rated 3.4/5) for Surat → Nashik at ₹24,000 + fee ₹600. Driver contact will follow.
+→ shipper   [L-47b4a294] No suitable truck is nearby right now. Your load is kept active and owners heading this way will be contacted as they become free.
+→ shipper   [L-55a287df] No suitable truck is nearby right now. Your load is kept active and owners heading this way will be contacted as they become free.
+→ shipper   [L-85844adb] For Gurgaon → Surat, 11.8 t, open body, pickup 13 Dec: today's market range is ₹58,100–₹72,300. Expected booking around ₹64,700, plus a flat platform fee of 2.5% shown openly. 7 suitable truck(s) nearby. Shall I start booking within ₹72,300?
+← shipper   [L-85844adb] ok, go ahead
+→ carrier   [T-92f4d40f] Namaste Mahesh ji. Aapki gaadi HR16BF9948 ke paas load hai: Gurgaon → Surat, 11.8 ton machinery, loading 13 Dec. Bhada: ₹59,800 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-92f4d40f] 73900 final
+→ carrier   [T-661a1bb8] Namaste Anil ji. Aapki gaadi HR24EH3032 ke paas load hai: Gurgaon → Surat, 11.8 ton machinery, loading 13 Dec. Bhada: ₹59,800 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-661a1bb8] 74k lagega
+→ carrier   [T-7aa8f74a] Namaste Rajesh ji. Aapki gaadi HR41JJ3849 ke paas load hai: Gurgaon → Surat, 11.8 ton machinery, loading 13 Dec. Bhada: ₹59,800 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-7aa8f74a] 79800 final
+→ carrier   [T-92f4d40f] Dhanyavaad. Is trip ke liye ₹64,200 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-92f4d40f] Done, confirm karo
+→ carrier   [T-661a1bb8] Dhanyavaad. Is trip ke liye ₹64,200 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+→ carrier   [T-7aa8f74a] Dhanyavaad. Is trip ke liye ₹64,200 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+→ carrier   [T-92f4d40f] Booking pakki ✅ Gurgaon → Surat, ₹64,200. Loading 13 Dec ko Vardhman Yarns par. Contact: +918115676856. Driver ka number bhej dijiye.
+→ shipper   [L-85844adb] Truck booked ✅ HR16BF9948 (Mahesh Verma, rated 3.2/5) for Gurgaon → Surat at ₹64,200 + fee ₹1,600. Driver contact will follow.
+→ carrier   [T-661a1bb8] Maaf kijiye, ye load abhi book ho gaya. Agla load aapke route par bhejenge.
+→ carrier   [T-7aa8f74a] Maaf kijiye, ye load abhi book ho gaya. Agla load aapke route par bhejenge.
+→ shipper   [L-eab833bc] For Tirupur → Delhi, 9.0 t, container, pickup 12 Dec: today's market range is ₹135,400–₹162,700. Expected booking around ₹150,600, plus a flat platform fee of 2.5% shown openly. 1 suitable truck(s) nearby. Shall I start booking within ₹162,700?
+← shipper   [L-eab833bc] ok, go ahead
+→ carrier   [T-83667e98] Namaste Ravi ji. Aapki gaadi KA34GC6840 ke paas load hai: Tirupur → Delhi, 9.0 ton general, loading 12 Dec. Bhada: ₹139,200 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-83667e98] 162300 final
+→ carrier   [T-83667e98] Dhanyavaad. Is trip ke liye ₹147,300 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-83667e98] theek hai 👍
+→ carrier   [T-83667e98] Booking pakki ✅ Tirupur → Delhi, ₹147,300. Loading 12 Dec ko Kaveri Textiles Dispatch par. Contact: +919443322110. Driver ka number bhej dijiye.
+→ shipper   [L-eab833bc] Truck booked ✅ KA34GC6840 (Ravi Sharma, rated 3.6/5) for Tirupur → Delhi at ₹147,300 + fee ₹3,680. Driver contact will follow.
+→ shipper   [L-b6de38df] For Morbi → Hyderabad, 24.0 t, open body, pickup 14 Dec: today's market range is ₹65,800–₹81,400. Expected booking around ₹70,400, plus a flat platform fee of 2.5% shown openly. 1 suitable truck(s) nearby. Shall I start booking within ₹81,400?
+← shipper   [L-b6de38df] ok, go ahead
+→ carrier   [T-52cd7eb4] Namaste Arjun ji. Aapki gaadi GJ19HE5645 ke paas load hai: Morbi → Hyderabad, 24.0 ton general, loading 14 Dec. Bhada: ₹67,000 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-52cd7eb4] ₹82,100 dedo bhai
+→ carrier   [T-52cd7eb4] Dhanyavaad. Is trip ke liye ₹72,000 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-52cd7eb4] 78800 final
+→ carrier   [T-52cd7eb4] Dhanyavaad. Is trip ke liye ₹75,700 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-52cd7eb4] Done, confirm karo
+→ carrier   [T-52cd7eb4] Booking pakki ✅ Morbi → Hyderabad, ₹75,700. Loading 14 Dec ko Om Ceramics par. Contact: +919998877766. Driver ka number bhej dijiye.
+→ shipper   [L-b6de38df] Truck booked ✅ GJ19HE5645 (Arjun Yadav, rated 4.6/5) for Morbi → Hyderabad at ₹75,700 + fee ₹1,890. Driver contact will follow.
+→ shipper   [L-73461a8b] For Pune → Chennai, 12.0 t, container, pickup 11 Dec: today's market range is ₹65,600–₹80,200. Expected booking around ₹73,700, plus a flat platform fee of 2.5% shown openly. 3 suitable truck(s) nearby. Shall I start booking within ₹80,200?
+← shipper   [L-73461a8b] ok, go ahead
+→ carrier   [T-09c0c2ca] Namaste Kuldeep ji. Aapki gaadi MH22GK1252 ke paas load hai: Pune → Chennai, 12.0 ton general, loading 11 Dec. Bhada: ₹67,600 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-09c0c2ca] kam se kam 85 hazar
+→ carrier   [T-27541f26] Namaste Deepak ji. Aapki gaadi MH02CH2188 ke paas load hai: Pune → Chennai, 12.0 ton general, loading 11 Dec. Bhada: ₹67,600 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-27541f26] 83300 final
+→ carrier   [T-7531780c] Namaste Sanjay ji. Aapki gaadi MH04KL7781 ke paas load hai: Pune → Chennai, 12.0 ton general, loading 11 Dec. Bhada: ₹67,600 (payment advance 80%, balance on POD). Aapse koi commission nahi liya jayega. Book karein?
+← carrier   [T-7531780c] ₹84,900 dedo bhai
+→ carrier   [T-09c0c2ca] Dhanyavaad. Is trip ke liye ₹72,000 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-09c0c2ca] 81k lagega
+→ carrier   [T-27541f26] Dhanyavaad. Is trip ke liye ₹72,000 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-27541f26] 79900 final
+→ carrier   [T-7531780c] Dhanyavaad. Is trip ke liye ₹72,000 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-7531780c] ₹81,100 dedo bhai
+→ carrier   [T-09c0c2ca] Dhanyavaad. Is trip ke liye ₹76,500 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+← carrier   [T-09c0c2ca] ok
+→ carrier   [T-27541f26] Dhanyavaad. Is trip ke liye ₹76,300 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+→ carrier   [T-7531780c] Dhanyavaad. Is trip ke liye ₹76,500 de sakte hain. Aaj ke market rate ke aas-paas hai. Confirm karein?
+→ carrier   [T-09c0c2ca] Booking pakki ✅ Pune → Chennai, ₹76,500. Loading 11 Dec ko Apex Auto par. Contact: +919822033445. Driver ka number bhej dijiye.
+→ shipper   [L-73461a8b] Truck booked ✅ MH22GK1252 (Kuldeep Verma, rated 4.6/5) for Pune → Chennai at ₹76,500 + fee ₹1,910. Driver contact will follow.
+→ carrier   [T-27541f26] Maaf kijiye, ye load abhi book ho gaya. Agla load aapke route par bhejenge.
+→ carrier   [T-7531780c] Maaf kijiye, ye load abhi book ho gaya. Agla load aapke route par bhejenge.

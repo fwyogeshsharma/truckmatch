@@ -1,0 +1,29 @@
+load_id,shipper_id,shipper_name,phone,origin,destination,weight_tonnes,truck_type,pickup_date,pickup_window_days,material,budget_inr,payment_terms_days,notes,source
+L-d5d186eb,S-vardhmanyarn,Vardhman Yarns,+912174218090,vadodara,coimbatore,18.0,tanker,2026-12-12,1,paper rolls,,0,,factory_loads.csv
+L-9a68a240,S-precisioncas,Precision Castings,+917938347010,lucknow,mumbai,13.1,tanker,2026-12-12,1,tiles,,15,,factory_loads.csv
+L-b4b0cf8e,S-apexautocomp,Apex Auto Components,+911461003300,coimbatore,ahmedabad,7.8,reefer,2026-12-13,1,plastic granules,,15,,factory_loads.csv
+L-1426c08c,S-bharatagrofo,Bharat Agro Foods,+912310077280,ludhiana,ahmedabad,25.7,trailer,2026-12-13,1,paper rolls,92000.0,0,,factory_loads.csv
+L-7859c80c,S-kiranpapermi,Kiran Paper Mills,+910326991020,delhi,ludhiana,7.0,reefer,2026-12-12,1,paper rolls,,7,,factory_loads.csv
+L-5a132d7c,S-kaveritextil,Kaveri Textiles,+919559729790,mumbai,lucknow,19.1,open_body,2026-12-11,1,plastic granules,,0,,factory_loads.csv
+L-dee8984e,S-navkarplasti,Navkar Plastics,+916791601100,raipur,delhi,23.8,open_body,2026-12-12,1,pharma cartons,79000.0,15,,factory_loads.csv
+L-f9b8c2d8,S-ganeshsteelt,Ganesh Steel Tubes,+917899143300,nagpur,ludhiana,18.1,tanker,2026-12-12,1,tiles,,15,,factory_loads.csv
+L-cfbb5812,S-omceramics,Om Ceramics,+918929007540,vadodara,indore,5.2,container,2026-12-12,1,auto parts,19000.0,0,,factory_loads.csv
+L-073c9cc7,S-deltaelectri,Delta Electricals,+912551716070,nashik,ahmedabad,6.0,reefer,2026-12-11,1,machinery,,15,,factory_loads.csv
+L-eee5458e,S-deltaelectri,Delta Electricals,+916977781880,kolkata,kanpur,7.8,container,2026-12-11,1,tiles,,0,,factory_loads.csv
+L-e6a20bb9,S-vardhmanyarn,Vardhman Yarns,+913825773560,nashik,mumbai,17.6,open_body,2026-12-14,1,pharma cartons,10000.0,15,,factory_loads.csv
+L-9ef6af0b,S-shreepolymer,Shree Polymers,+911421774360,jaipur,kolkata,16.3,open_body,2026-12-12,1,cables,90000.0,15,,factory_loads.csv
+L-8839f422,S-sunrisepharm,Sunrise Pharma,+910495490260,vapi,bengaluru,10.7,reefer,2026-12-14,1,pharma cartons,,0,,factory_loads.csv
+L-8c23afce,S-vardhmanyarn,Vardhman Yarns,+915133742070,nagpur,indore,11.6,tanker,2026-12-11,1,yarn bales,,0,,factory_loads.csv
+L-96cf8ae2,S-kaveritextil,Kaveri Textiles,+916627730680,nagpur,chennai,23.4,trailer,2026-12-12,1,paper rolls,,7,,factory_loads.csv
+L-ad71a022,S-apexautocomp,Apex Auto Components,+918540581070,raipur,jaipur,12.0,container,2026-12-11,1,cables,,15,,factory_loads.csv
+L-90303a1c,S-ganeshsteelt,Ganesh Steel Tubes,+912887791370,nagpur,nashik,8.1,container,2026-12-14,1,cables,48000.0,7,,factory_loads.csv
+L-22fe0c58,S-kiranpapermi,Kiran Paper Mills,+919428849736,coimbatore,raipur,19.9,open_body,2026-12-13,1,cables,,0,,partner_loads.json
+L-dd35d79d,S-apexautocomp,Apex Auto Components,+918121876643,lucknow,kolkata,7.3,container,2026-12-14,1,paper rolls,,0,,partner_loads.json
+L-1e121d17,S-sunrisepharm,Sunrise Pharma,+919003230455,bengaluru,ludhiana,21.8,tanker,2026-12-13,1,machinery,,0,,partner_loads.json
+L-f141f35b,S-bharatagrofo,Bharat Agro Foods,+919668928383,surat,nashik,9.3,reefer,2026-12-13,1,cables,,0,,partner_loads.json
+L-28380bbd,S-kaveritextil,Kaveri Textiles,+919232146166,indore,raipur,13.3,tanker,2026-12-13,1,pharma cartons,,0,,partner_loads.json
+L-904b8f2b,S-apexautocomp,Apex Auto Components,+917858317100,raipur,vapi,12.1,tanker,2026-12-13,1,yarn bales,,0,,partner_loads.json
+L-7d0b758e,S-vardhmanyarn,Vardhman Yarns,+918115676856,gurgaon,surat,11.8,open_body,2026-12-13,1,machinery,,0,,partner_loads.json
+L-b7d4eecf,S-kaveritextil,Kaveri Textiles Dispatch,+919443322110,tirupur,delhi,9.0,container,2026-12-12,1,general,98000.0,0,"Load available Tirupur to Delhi 9 ton yarn bales, 32 ft container required, loading tomorrow. Rate 98k. Call 9443322110",whatsapp
+L-c5c6db14,S-omceramics,Om Ceramics,+919998877766,morbi,hyderabad,24.0,open_body,2026-12-14,1,general,,0,"Need truck Morbi to Hyderabad 24 ton tiles, open body, 14 Dec. 9998877766",whatsapp
+L-69508c9e,S-apexauto,Apex Auto,+919822033445,pune,chennai,12.0,container,2026-12-11,1,general,110000.00000000001,0,"Urgent load Pune to Chennai 12 ton auto parts, 32ft MXL, today, budget 1.1 lakh, 9822033445",whatsapp

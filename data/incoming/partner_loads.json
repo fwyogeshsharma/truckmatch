@@ -1,0 +1,74 @@
+{
+  "loads": [
+    {
+      "shipper": "Kiran Paper Mills",
+      "mobile": "9428849736",
+      "from": "Coimbatore",
+      "to": "Raipur",
+      "weight": "19900 kg",
+      "truck_type": "Open body 10 wheel",
+      "pickup_date": "13/12/2026",
+      "material": "cables"
+    },
+    {
+      "shipper": "Apex Auto Components",
+      "mobile": "8121876643",
+      "from": "Lucknow",
+      "to": "Kolkata",
+      "weight": "7300 kg",
+      "truck_type": "32 ft MXL container",
+      "pickup_date": "14/12/2026",
+      "material": "paper rolls"
+    },
+    {
+      "shipper": "Sunrise Pharma",
+      "mobile": "9003230455",
+      "from": "Bengaluru",
+      "to": "Ludhiana",
+      "weight": "21800 kg",
+      "truck_type": "Tanker",
+      "pickup_date": "13/12/2026",
+      "material": "machinery"
+    },
+    {
+      "shipper": "Bharat Agro Foods",
+      "mobile": "9668928383",
+      "from": "Surat",
+      "to": "Nashik",
+      "weight": "9300 kg",
+      "truck_type": "Reefer",
+      "pickup_date": "13/12/2026",
+      "material": "cables"
+    },
+    {
+      "shipper": "Kaveri Textiles",
+      "mobile": "9232146166",
+      "from": "Indore",
+      "to": "Raipur",
+      "weight": "13300 kg",
+      "truck_type": "Tanker",
+      "pickup_date": "13/12/2026",
+      "material": "pharma cartons"
+    },
+    {
+      "shipper": "Apex Auto Components",
+      "mobile": "7858317100",
+      "from": "Raipur",
+      "to": "Vapi",
+      "weight": "12100 kg",
+      "truck_type": "Tanker",
+      "pickup_date": "13/12/2026",
+      "material": "yarn bales"
+    },
+    {
+      "shipper": "Vardhman Yarns",
+      "mobile": "8115676856",
+      "from": "Gurgaon",
+      "to": "Surat",
+      "weight": "11800 kg",
+      "truck_type": "14 wheeler open",
+      "pickup_date": "13/12/2026",
+      "material": "machinery"
+    }
+  ]
+}

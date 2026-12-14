@@ -1,0 +1,13 @@
+pandas>=2.2.3
+numpy>=2.2.5
+scikit-learn>=1.10.0
+scipy>=1.15.2
+openpyxl>=3.1.5
+python-dateutil>=2.9.0
+fastapi>=0.167.0
+uvicorn>=0.35.0
+websockets>=15.0
+httpx>=0.28.1
+geopy>=2.4
+anthropic>=2.20.0   # optional: enables Claude for understanding and phrasing
+pytest>=8.4.1
