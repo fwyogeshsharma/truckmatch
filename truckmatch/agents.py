@@ -16,7 +16,7 @@ import itertools
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from .llm import LLM, classify_reply, detect_language
+from .llm import LLM, classify_reply, detect_language, is_walkaway
 from .matcher import Matcher
 from .route_history import find_trucks_for_route, format_truck_list
 from .schemas import Load, Truck, Match
@@ -24,6 +24,8 @@ from .schemas import Load, Truck, Match
 PLATFORM_FEE_PCT = 2.5     # flat, disclosed to both sides; replaces the broker's hidden spread
 PARALLEL_OFFERS = 3        # owners contacted at once for one load
 MAX_ROUNDS = 3             # counter-offers per owner before a final figure
+OVER_BAND_MAX = 1.3        # never ask the shipper to approve more than 1.3x the top of the market band (W1)
+READBACK_TRIES = 2         # "₹X pakka?" is repeated at most this many times on an unclear answer
 
 
 @dataclass
@@ -45,6 +47,10 @@ class Thread:
     round: int = 0
     last_ask: float | None = None
     walked: bool = False   # owner said no outright (not just "too low")
+    pending: float | None = None   # price read back ("₹X pakka?"), waiting for a clear yes (W2)
+    readbacks: int = 0
+    approved: bool = False         # shipper already approved this owner's over-ceiling ask once (W1)
+    asked_rate: bool = False       # after a plain "nahi" we asked "apna rate bata dijiye" once
     state: str = "open"   # open | accepted | rejected | lost | over_cap
 
 
@@ -156,6 +162,7 @@ class Coordinator:
                 # The owner must still say yes: offer him exactly his own ask.
                 deal.ceiling = best.last_ask
                 deal.state = "searching"
+                best.approved = True                    # one approval per owner: a later higher ask is not re-offered
                 best.state, best.offer = "open", best.last_ask
                 best.round = MAX_ROUNDS
                 self.truck_busy[best.truck.truck_id] = deal.load.load_id
@@ -202,10 +209,33 @@ class Coordinator:
         if decision == "unclear" and self.llm.online:
             j = self.llm.understand(text, "reply")
             decision, ask = j.get("decision", "unclear"), j.get("amount_inr")
+        if th.pending is not None:                       # we asked "₹X pakka?": only a clear yes books
+            price, th.pending = th.pending, None
+            if decision == "accept" and (not ask or abs(ask - price) <= 0.005 * price):
+                self._book(deal, th, price)
+                return
+            if decision == "unclear" and th.readbacks < READBACK_TRIES:
+                self._confirm(deal, th, price, again=True)   # ask once more
+                return
+            if decision in ("reject", "unclear"):
+                # "nahi" to the read-back: we probably misheard him. Restate our offer, don't close.
+                self._send(th.truck.phone, "carrier", truck_id,
+                           self._say("carrier_counter", th.lang, price=th.offer), deal)
+                return
+            # a new figure ("nahi, 65" or "haan 50"): fall through and negotiate on it
+        if ask and ask < 0.5 * th.offer:
+            decision, ask = "unclear", None             # far below our own offer: misheard or a difference, ask again
+        if decision == "accept" and ask and ask > th.offer:
+            decision = "counter"                        # "50 chalega" against our 45: he is asking 50, not agreeing to 45
         if decision == "accept":
-            self._book(deal, th, ask if ask and ask <= th.offer else th.offer)
+            self._confirm(deal, th, ask if ask and ask <= th.offer else th.offer)
             return
         if decision == "reject":
+            if not th.asked_rate and not is_walkaway(text):
+                # A plain "nahi" is often "nahi, itne mein nahi hoga" cut short: ask for his rate, don't close.
+                th.asked_rate = True
+                self._send(th.truck.phone, "carrier", truck_id, self._say("carrier_ask_rate", th.lang), deal)
+                return
             th.walked = True
             self._close(deal, th, "rejected")
             return
@@ -213,17 +243,17 @@ class Coordinator:
             th.last_ask = ask
             th.round += 1
             if ask <= th.offer:                         # asked for less than offered: take it, honestly
-                self._book(deal, th, ask)
+                self._confirm(deal, th, ask)
                 return
             if ask <= deal.ceiling and (ask - th.offer) / ask < 0.015:
-                self._book(deal, th, ask)                # gap under 1.5%: not worth another round
+                self._confirm(deal, th, ask)                # gap under 1.5%: not worth another round
                 return
             if th.round > MAX_ROUNDS:                    # final figure already given and refused
                 self._close(deal, th, "rejected")
                 return
             if th.round == MAX_ROUNDS:
                 if ask <= deal.ceiling:
-                    self._book(deal, th, ask)
+                    self._confirm(deal, th, ask)
                     return
                 th.offer = round(deal.ceiling, -2)
                 self._send(th.truck.phone, "carrier", truck_id,
@@ -250,9 +280,10 @@ class Coordinator:
             self._open_threads(deal)
 
     def _best_over_cap(self, deal: Deal):
+        limit = OVER_BAND_MAX * deal.band[2]
         asks = [t for t in deal.threads.values()
-                if t.last_ask and not t.walked and t.state in ("over_cap", "rejected")
-                and t.truck.truck_id not in self.truck_busy]
+                if t.last_ask and not t.walked and not t.approved and t.state in ("over_cap", "rejected")
+                and t.last_ask <= limit and t.truck.truck_id not in self.truck_busy]
         return min(asks, key=lambda t: t.last_ask) if asks else None
 
     def _exhausted(self, deal: Deal):
@@ -268,6 +299,12 @@ class Coordinator:
             if history:
                 msg += "\n\nTrucks that have done this route before:\n" + format_truck_list(history)
             self._send(deal.load.phone, "shipper", deal.load.load_id, msg, deal)
+
+    def _confirm(self, deal: Deal, th: Thread, price: float, again: bool = False):
+        """Read the price back before booking: "₹48,000 pakka?" A booking needs a clear yes to this (W2)."""
+        th.pending, th.readbacks = price, (th.readbacks + 1 if again else 1)
+        self._send(th.truck.phone, "carrier", th.truck.truck_id,
+                   self._say("carrier_readback", th.lang, price=price), deal)
 
     def _book(self, deal: Deal, th: Thread, price: float):
         if deal.state == "booked":

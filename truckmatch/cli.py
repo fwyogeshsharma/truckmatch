@@ -27,11 +27,24 @@ MODEL_DIR = Path("artifacts")
 
 
 def _load_models():
+    """Load the trained models; if a file is missing or can't be read (e.g. it was saved with newer numpy /
+    scikit-learn than installed, see requirements.txt), warn and use the untrained models, which fall back to
+    the price formula and acceptance rules, instead of crashing the app."""
     pm, am = models.PriceModel(), models.AcceptModel()
-    if (MODEL_DIR / "price.pkl").exists():
-        pm = models.load(MODEL_DIR / "price.pkl")
-    if (MODEL_DIR / "accept.pkl").exists():
-        am = models.load(MODEL_DIR / "accept.pkl")
+    for name, default in (("price.pkl", pm), ("accept.pkl", am)):
+        path = MODEL_DIR / name
+        if not path.exists():
+            continue
+        try:
+            loaded = models.load(path)
+        except Exception as e:                                  # version mismatch, corrupt file
+            print(f"WARNING: could not load {path} ({type(e).__name__}: {str(e)[:120]}). "
+                  "Using formula pricing / rule-based acceptance. Install requirements.txt versions or retrain.")
+            continue
+        if name == "price.pkl":
+            pm = loaded
+        else:
+            am = loaded
     return pm, am
 
 
@@ -130,7 +143,8 @@ def cmd_simulate(a):
                     if key not in owners:
                         owners[key] = SimulatedOwner(th.match.fair_price_inr,
                                                      load.destination in th.truck.preferred_destinations, rng)
-                    reply = owners[key].respond(th.offer)
+                    # A simulated owner who reached a price confirms the read-back ("₹X pakka?").
+                    reply = "haan pakka" if th.pending is not None else owners[key].respond(th.offer)
                     transcript.append(("← carrier", m.ref, reply))
                     co.carrier_reply(m.ref, reply)
                 elif m.role == "shipper" and deal.state == "need_approval":

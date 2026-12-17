@@ -1,0 +1,38 @@
+"""Call manager settings (Pipecat + Silero VAD + Smart Turn v3). Decided 16 Dec 2026.
+
+Do not go back to Pipecat's defaults: in a freight-negotiation study on 8 kHz phone calls
+(arXiv 2611.19118) the default 0.2 s silence wait cut the carrier off mid-sentence 513 times.
+Why each value: docs/call-manager-research.md and docs/voice-agent-roles.md.
+"""
+
+PIPECAT_MIN_VERSION = "1.18.0"     # Plivo + 8 kHz fixes
+
+# Plivo audio stream
+PLIVO_SAMPLE_RATE = 8000           # μ-law, both directions; set the transport's output rate to this too
+TURN_MODEL_SAMPLE_RATE = 16000     # Smart Turn v3 expects 16 kHz: upsample Plivo audio for it
+
+# Silero VAD: silence before the owner counts as finished (default 0.2 s).
+# Owners pause mid-number ("अड़तालीस… हज़ार"). Range 0.6–0.8 s. Hindi turn-taking test (16 Dec 2026,
+# voice/lab/results/turn_score.md): 0.8 s is the only setting with no cut-offs on pauses up to 0.7 s,
+# at a cost of ~0.83 s wait after the owner stops. Pauses of 1 s are still cut (the read-back catches wrong prices).
+VAD_STOP_SECS = 0.8
+VAD_STOP_SECS_RANGE = (0.6, 0.8)
+
+# Turn detector: Smart Turn v3 on (default off). BSD-2, lists Hindi (its own benchmark: Hindi 90.1%).
+# In our synthetic-voice test it said "finished" at 100% of mid-number pauses, so it barely helped
+# (cut-offs at 0.8 s: 26% with it vs 32% without). Kept on (42 ms per check, no extra waits seen); re-test with real voices.
+SMART_TURN_ENABLED = True
+MAX_TURN_WAIT_SECS = 2.5           # never wait longer than this for the end of a turn
+
+# "Sounds unfinished" rule (truckmatch.hindi.sounds_unfinished): if the transcript at the end of a turn stops on
+# a bare number ("अड़तालीस…"), "lakh", a joining word ("aur", "lekin") or a filler ("देखो भाई"), wait this much
+# longer for the owner to continue before answering. Covers the 1 s pauses that 0.8 s alone still cuts.
+UNFINISHED_EXTRA_WAIT_SECS = 0.7
+
+# Interruption: the owner must say at least this many words to stop the agent (default: any sound),
+# so "haan", "ajá" or road noise doesn't cut the agent off.
+MIN_INTERRUPTION_WORDS = 2
+
+# Booking: always read back "₹X pakka?" and book only on a clear yes.
+# Implemented in truckmatch/agents.py (Coordinator._confirm, finding W2); not a Pipecat setting.
+READBACK_BEFORE_BOOKING = True

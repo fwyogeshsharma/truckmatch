@@ -19,6 +19,8 @@ import json
 import os
 import re
 
+from .hindi import CURRENCY, amounts, ask_amount, normalize, tokens
+
 HINGLISH = ["hai", "nahi", "kya", "kal", "gaadi", "gadi", "chahiye", "bhai", "haan", "ji", "rate kya",
             "kitna", "chalega", "theek", "thik", "khali", "maal", "bolo", "sahab", "hazar", "bhejo"]
 
@@ -31,38 +33,108 @@ def detect_language(text: str) -> str:
 
 
 def parse_amount(text: str) -> float | None:
-    low = text.lower().replace(",", "").replace("₹", " ")
-    m = re.search(r"(\d+(?:\.\d+)?)\s*(k|hazar|hajar|thousand|lakh|lac|l)?\b", low)
-    if not m:
-        return None
-    x = float(m.group(1))
-    u = m.group(2)
-    if u in ("k", "hazar", "hajar", "thousand"):
-        x *= 1000
-    elif u in ("lakh", "lac", "l"):
-        x *= 100000
-    if x < 500:          # "85" most likely means 85 thousand in a freight chat
-        x *= 1000
-    return x
+    """The amount being asked for: '85k', '48,000', 'adtalis hazaar', 'साढ़े अड़तालीस हज़ार', 'dedh lakh'."""
+    return ask_amount(text)[0]
 
 
-YES = ["ok", "okay", "yes", "haan", "ha ", "done", "chalega", "theek", "thik", "confirm", "agreed", "deal",
-       "accept", "pakka", "hmm ok", "👍", "ji haan", "sure"]
-NO = ["no", "nahi", "nahin", "busy", "not available", "cancel", "reject", "mat", "nai", "na "]
+# Word lists are matched on normalized text (see hindi.normalize: no nukta, ँ -> ं).
+YES = ["ok", "okay", "okk", "yes", "haan", "han", "ha", "haanji", "ji haan", "done", "chalega", "chalegi",
+       "theek", "thik", "confirm", "agreed", "deal", "accept", "pakka", "sure", "fine", "sahi hai",
+       "book kar do", "book karo", "👍",
+       "हां", "हा", "हांजी", "जी हां", "ठीक", "चलेगा", "चलेगी", "ओके", "ओक", "पक्का", "डन", "कन्फर्म",
+       "बुक कर दो", "बुक करो", "सही है", "यस"]
+NO = ["no", "nahi", "nahin", "nai", "na", "mat", "nako", "rehne do", "rahne do", "busy", "cancel", "reject",
+      "not", "not available", "nope", "dusri gaadi", "doosri gaadi", "dusri gadi", "dusra load", "doosra load",
+      "नहीं", "नही", "ना", "मत", "रहने दो", "बिजी", "कैंसल", "दूसरी गाडी", "दूसरा लोड"]
+# A clear walk-away (truck busy, not available, other load): close at once. A plain "nahi" is not one:
+# the owner is often about to say "nahi, itne mein nahi hoga", so the agent asks for his rate instead.
+WALKAWAY = ["busy", "cancel", "not available", "khali nahi", "khaali nahi", "dusri gaadi", "doosri gaadi",
+            "dusri gadi", "dusra load", "doosra load", "nahi jana", "nahi jaana", "nahi jaunga", "rehne do",
+            "rahne do", "mat karo", "mat bhejo", "interest nahi", "nako",
+            "बिजी", "कैंसल", "खाली नहीं", "दूसरी गाडी", "दूसरा लोड", "नहीं जाना", "नहीं जाऊंगा", "रहने दो", "मत करो"]
+
+
+def is_walkaway(text: str) -> bool:
+    return _has(normalize(text).strip(), WALKAWAY)
+
+
+# Asking for more without naming a figure.
+MORE = ["kam hai", "badhao", "badha do", "badhaiye", "thoda aur", "aur do", "itne mein nahi", "itne me nahi",
+        "itne main nahi", "zyada karo", "jyada karo", "rate kam", "kam pad",
+        "कम है", "बढाओ", "बढा दो", "थोडा और", "और दो", "इतने में नहीं", "ज्यादा करो"]
+# Postponing, asking a question or just picking up the call: never a yes.
+WAIT = ["baad mein", "baad me", "baadme", "sochke", "soch ke", "soch kar", "batata", "bataunga", "dekhta",
+        "dekhte", "call karo", "call karna", "phone karo", "kaun", "kahan", "kidhar", "kab", "hello", "bolo",
+        "boliye", "hmm", "ruko", "ek minute", "ek second", "second", "bataiye", "bataie",
+        "batao", "sun", "sunao", "suniye", "namaste", "namaskar", "sochta", "sochti", "sochenge", "sochna",
+        "think", "later", "call you", "call back", "will tell", "let me", "wait",
+        "बाद में", "सोच", "बताता", "बताऊंगा", "देखता", "कॉल करो", "कॉल करना", "कौन", "कहां", "कब", "हेलो",
+        "हैलो", "बोलो", "बोलिए", "बोलिये", "हम्म", "रुको", "बताइए", "बताइये", "बताओ", "सुन", "सुनिए", "सुनो",
+        "सेकंड", "नमस्ते", "नमस्कार", "सोचता", "सोचेंगे", "सोचना"]
+# With an amount, these mean the owner is naming his own price, not accepting ours.
+ASKING = ["chahiye", "do", "dedo", "de do", "lagega", "final", "minimum", "kam se kam", "kar do", "karo",
+          "se kam nahi", "se neeche nahi", "चाहिए", "दो", "दे दो", "लगेगा", "फाइनल", "कम से कम", "कर दो", "करो"]
+
+# An amount said with these is a difference ("2000 aur"), not a total price.
+RELATIVE = ["aur", "badha", "badhao", "badha do", "upar", "extra", "plus", "zyada", "jyada", "more",
+            "और", "बढा", "बढाओ", "ऊपर", "एक्स्ट्रा", "ज्यादा"]
+
+# A range or a choice between two figures ("40 se 45 ke beech", "50 ya 45"): not one ask (finding U7).
+CHOICE = ["ya", "or", "beech", "between", "tak", "या", "बीच", "तक"]
+# A question is never a yes: "chalega kya?" (finding U4).
+QUESTION = ["kya", "kyaa", "क्या"]
+LAUGH = {"ha", "haha", "hahaha", "हा", "हाहा"}
+_REL = {normalize(w) for w in RELATIVE if " " not in w}
+
+_B = r"[a-z0-9\u0900-\u097f]"
+
+
+def _has(low: str, words: list[str]) -> bool:
+    return any(re.search(rf"(?<!{_B}){re.escape(normalize(w))}(?!{_B})", low) for w in words)
+
+
+def _relative(toks: list[str], a: dict) -> bool:
+    """'do hazaar aur badha do' / '5000 extra': the figure is a difference, not a total."""
+    near = toks[max(a["start"] - 1, 0):a["start"]] + toks[a["end"]:a["end"] + 1]
+    return any(t in _REL for t in near)
 
 
 def classify_reply(text: str) -> tuple[str, float | None]:
-    """Returns ('accept'|'counter'|'reject'|'unclear', amount)."""
-    low = text.lower().strip()
-    has = lambda words: any(re.search(rf"(?<![a-z]){re.escape(w.strip())}(?![a-z])", low) for w in words)
-    amt = parse_amount(text)
-    if amt and amt >= 1000:
-        if has(YES) and not has(["chahiye", "do", "dedo", "lagega", "final", "minimum", "kam se kam"]):
-            return "accept", amt
-        return "counter", amt
-    if has(NO):
+    """Returns ('accept'|'counter'|'reject'|'unclear', amount). Works on typed text and on
+    speech-to-text output in Roman or Devanagari Hindi. When unsure it says 'unclear', never 'accept'."""
+    low = normalize(text).strip()
+    low = re.sub(r"(?<![a-z0-9\u0900-\u097f])(hai|है|ho|हो)\s+(na|ना)\s*[?.!]*$", r"\1", low)  # "theek hai na"
+    toks = tokens(text)
+    found = amounts(text)
+    if any(a["context"] for a in found):               # advance / toll / diesel figures: let a human or LLM read it
+        return "unclear", None
+    kept = [a for a in found if not a["negated"]]
+    after_first = [t for t in toks[kept[0]["end"]:kept[0]["end"] + 2] if t not in CURRENCY] if kept else []
+    if len({a["value"] for a in kept}) >= 2 and (_has(low, CHOICE) or after_first[:1] in (["se"], ["से"])):
+        return "unclear", None                          # "40 se 45 ke beech", "50 ya 45"
+    question = "?" in text or _has(low, QUESTION)
+    if kept:
+        a = kept[-1]
+        if _relative(toks, a):                          # "do hazaar aur badha do" = +2000, not an ask of 2000
+            return "counter", None
+        if question:                                    # "50 mein chalega kya?" proposes 50
+            return "counter", a["value"]
+        if _has(low, YES) and not _has(low, ASKING):
+            return "accept", a["value"]
+        return "counter", a["value"]
+    if found:                                           # "45 mein nahi hoga": refuses our figure, wants more
+        return "counter", None
+    if toks and all(t in LAUGH for t in toks) and len(toks) >= 2:
+        return "unclear", None                          # "ha ha ha" is laughter, not "haan"
+    if _has(low, WAIT):
+        return "unclear", None
+    if _has(low, MORE):
+        return "counter", None
+    if _has(low, NO):
         return "reject", None
-    if has(YES):
+    if question:
+        return "unclear", None
+    if _has(low, YES):
         return "accept", None
     return "unclear", None
 
@@ -76,9 +148,11 @@ T = {
         "carrier_counter": "Thank you. The best I can offer for this trip is ₹{price:,.0f}. "
                            "This is close to today's market rate for this lane. Shall I confirm?",
         "carrier_final": "₹{price:,.0f} is the final figure the shipper has approved. Reply OK to lock it.",
+        "carrier_readback": "To confirm: ₹{price:,.0f} for this trip, final? Please reply yes or no.",
         "carrier_confirmed": "Booked ✅ {origin} → {dest} at ₹{price:,.0f}. Report for loading on {date} at "
                              "{shipper}. Contact: {phone}. Please share the driver's number.",
         "carrier_closed": "Understood, thank you. I will send you the next load on your route.",
+        "carrier_ask_rate": "Understood. Then please tell me your price or rate for this trip.",
         "carrier_lost": "Sorry, this load has just been booked. I will message you for the next one on your route.",
         "shipper_ask": "To find a truck, please share: {missing}.",
         "shipper_quote": "For {origin} → {dest}, {weight} t, {ttype}, pickup {date}: today's market range is "
@@ -102,9 +176,11 @@ T = {
         "carrier_counter": "Dhanyavaad. Is trip ke liye ₹{price:,.0f} de sakte hain. Aaj ke market rate ke "
                            "aas-paas hai. Confirm karein?",
         "carrier_final": "₹{price:,.0f} final hai, party ne approve kiya hai. Lock karne ke liye OK bhejiye.",
+        "carrier_readback": "Ek baar confirm kar dijiye: ₹{price:,.0f} pakka? Haan ya nahi boliye.",
         "carrier_confirmed": "Booking pakki ✅ {origin} → {dest}, ₹{price:,.0f}. Loading {date} ko {shipper} "
                              "par. Contact: {phone}. Driver ka number bhej dijiye.",
         "carrier_closed": "Theek hai, dhanyavaad. Aapke route ka agla load aate hi bhejenge.",
+        "carrier_ask_rate": "Theek hai. Aap phir apna price ya rate bata dijiye, kitne mein chalega?",
         "carrier_lost": "Maaf kijiye, ye load abhi book ho gaya. Agla load aapke route par bhejenge.",
         "shipper_ask": "Gaadi dhundhne ke liye ye bata dijiye: {missing}.",
         "shipper_quote": "{origin} → {dest}, {weight} ton, {ttype}, loading {date}: aaj ka market ₹{low:,.0f}–"
