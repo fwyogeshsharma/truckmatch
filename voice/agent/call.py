@@ -82,6 +82,38 @@ class ScriptPrompter:
         self.show_next()
 
 
+async def owner_track_report(folder, rec, vad_rows: list[dict], ears):
+    """Second listen: the ears hear the owner's WHOLE side of the call in stretches (loose speech detector),
+    so we can see what the per-turn clips missed. Written to owner_track.md."""
+    import numpy as np
+    owner = bytes(rec.owner)
+    # stretches: any chunk with speech score >= 0.3 or loud, joined across gaps < 0.6 s, padded 0.3 s
+    on = [r["t"] for r in vad_rows if r["vad"] >= 0.3 or r["rms"] > 800]
+    segs = []
+    for t in on:
+        if segs and t - segs[-1][1] < 0.6:
+            segs[-1][1] = t
+        else:
+            segs.append([t, t])
+    L = ["# Owner's whole side of the call, heard again", "",
+         "Loose detector (speech score >= 0.3 or loud). Compare with the turns in trace.md.", "",
+         "| From (s) | To (s) | Long (s) | Max speech score | Ears heard |", "|---|---|---|---|---|"]
+    for a, b in segs:
+        a0, b0 = max(0.0, a - 0.35), b + 0.3
+        pcm = owner[int(a0 * SR) * 2:int(b0 * SR) * 2]
+        if len(pcm) < SR * 2 * 0.15:
+            continue
+        mx = max(r["vad"] for r in vad_rows if a - 0.05 <= r["t"] <= b + 0.05)
+        text, _ = await ears.hear(pcm, SR)
+        L.append(f"| {a0:.1f} | {b0:.1f} | {b0 - a0:.1f} | {mx:.2f} | {text} |")
+    sp = [r for r in vad_rows if r["rms"] > 800]
+    if sp:
+        L += ["", f"Loud chunks (rms > 800): {len(sp)}; of them counted as speech by the detector "
+                  f"(score >= threshold): {sum(r['speech'] for r in sp)} "
+                  f"({100 * sum(r['speech'] for r in sp) / len(sp):.0f}%)."]
+    (folder / "owner_track.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+
+
 async def run_call(chunks, send, clear, ears, mouth, *, mode: str, script: list[str] | None = None,
                    barge_in: bool = True, meta: dict | None = None, lead_secs: float = 0.0):
     """Runs one call to the end; returns the folder with trace.md, trace.json, audio/ and call.wav."""
@@ -104,6 +136,8 @@ async def run_call(chunks, send, clear, ears, mouth, *, mode: str, script: list[
         if prompter:
             prompter.turn_taken()
     turn.on_turn_stats = on_turn
+    vad_rows: list[dict] = []
+    turn.on_vad = vad_rows.append
     brain = TruckMatchBrain(co, truck_id, log)
     speech = MouthProcessor(mouth, cfg.AGENT_VOICE)
     speech.on_tts_stats = log.agent_audio
@@ -125,5 +159,14 @@ async def run_call(chunks, send, clear, ears, mouth, *, mode: str, script: list[
     await PipelineRunner(handle_sigint=False).run(task)
     folder = log.save(brain.outcome())
     rec_holder["rec"].save(folder / "call.wav")
+    if vad_rows:
+        import csv
+        with open(folder / "vad.csv", "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=list(vad_rows[0]))
+            w.writeheader(); w.writerows(vad_rows)
+    try:
+        await owner_track_report(folder, rec_holder["rec"], vad_rows, ears)
+    except Exception as e:
+        logger.warning(f"owner track report failed: {e!r}")
     print(f"\nCALL TRACE: {folder / 'trace.md'}", flush=True)
     return folder

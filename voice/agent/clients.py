@@ -31,9 +31,18 @@ class Ears:
 class Mouth:
     def __init__(self, url: str = cfg.MOUTH_URL):
         self.c = httpx.AsyncClient(base_url=url, timeout=60)
+        self.cache: dict[tuple, bytes] = {}     # lines made before the call (opening offer): played at once
 
     async def say(self, text: str, sr: int, voice: str = cfg.AGENT_VOICE) -> tuple[bytes, float]:
         t = time.perf_counter()
+        hit = self.cache.get((text, sr, voice))
+        if hit is not None:
+            return hit, time.perf_counter() - t
         r = await self.c.post("/tts", json={"text": text, "voice": voice, "sample_rate": sr})
         r.raise_for_status()
         return r.content, time.perf_counter() - t
+
+    async def prepare(self, text: str, sr: int, voice: str = cfg.AGENT_VOICE):
+        """Make a line now and keep it, so saying it later costs nothing."""
+        pcm, _ = await self.say(text, sr, voice)
+        self.cache[(text, sr, voice)] = pcm

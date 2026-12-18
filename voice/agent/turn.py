@@ -47,6 +47,8 @@ class HindiTurnTaker(FrameProcessor):
         self.bot_speaking = False
         self._check: asyncio.Task | None = None
         self.on_turn_stats = None              # callback(text, info, audio, sample_rate) for the call trace
+        self.on_vad = None                     # callback(row: dict) every VAD chunk, for the full test tracker
+        self.samples_seen = 0
 
     # ------------------------------------------------------------------ state
     def _reset_turn(self):
@@ -96,6 +98,12 @@ class HindiTurnTaker(FrameProcessor):
         while len(self._pending) >= self.chunk_bytes:
             chunk, self._pending = self._pending[:self.chunk_bytes], self._pending[self.chunk_bytes:]
             conf = float(np.asarray(self.vad.voice_confidence(chunk)).reshape(-1)[0])
+            self.samples_seen += len(chunk) // 2
+            if self.on_vad:
+                x = np.frombuffer(chunk, np.int16).astype(np.float32)
+                self.on_vad({"t": round(self.samples_seen / self.sr, 3), "rms": int(np.sqrt(np.mean(x * x))),
+                             "vad": round(conf, 3), "speech": int(conf >= cfg.VAD_CONFIDENCE),
+                             "in_turn": int(self.in_turn), "agent_speaking": int(self.bot_speaking)})
             await self._on_chunk(chunk, conf >= cfg.VAD_CONFIDENCE)
 
     async def _on_chunk(self, chunk: bytes, speech: bool):
