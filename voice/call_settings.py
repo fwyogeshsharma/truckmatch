@@ -36,3 +36,18 @@ MIN_INTERRUPTION_WORDS = 2
 # Booking: always read back "₹X pakka?" and book only on a clear yes.
 # Implemented in truckmatch/agents.py (Coordinator._confirm, finding W2); not a Pipecat setting.
 READBACK_BEFORE_BOOKING = True
+
+
+# ---- Pipeline details (17 Dec 2026), used by voice/agent -------------------------------------------
+VAD_CONFIDENCE = 0.7            # Silero: speech if probability >= this (Pipecat default)
+VAD_START_SECS = 0.2            # speech must last this long to start a turn (Pipecat default)
+# The ears only give words after the turn, so "2 words" is measured as speech length while the agent talks:
+# about 0.8 s of the owner's voice is 2 Hindi words. A short "haan" / "hmm" over the agent is ignored.
+MIN_INTERRUPTION_SECS = 0.8
+SILENCE_REPROMPT_SECS = 7.0     # owner silent this long after the agent spoke: "हैलो, क्या आप सुन पा रहे हैं?"
+SILENCE_REPROMPTS = 1           # after this many, say goodbye and end the call
+MAX_CALL_SECS = 300             # hard stop for one call
+EARS_URL = "http://127.0.0.1:8701"
+MOUTH_URL = "http://127.0.0.1:8702"
+AGENT_VOICE = "female"          # indic-tiny: female | male;  Parler: female = Divya, male = Rohit
+CALL_LOG_DIR = "logs/calls"     # one JSON per call (no database; decided 17 Dec 2026)

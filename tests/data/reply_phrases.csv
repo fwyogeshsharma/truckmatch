@@ -1,0 +1,78 @@
+id,form,text,intent,amount,note
+1,typed,ok chalega,accept,,
+2,typed,85k lagega,counter,85000,
+3,typed,kam se kam 90 hazar,counter,90000,
+4,typed,nahi bhai busy hai,reject,,
+5,typed,book karo 90k,counter,90000,'book' must not read as 'ok'
+6,typed,ok fine 46 thousand,accept,46000,agents.py must treat accept above the offer as a counter
+7,roman,haan ji theek hai,accept,,
+8,roman,haan ji bolo,unclear,,greeting when picking up the call - not a yes
+9,roman,haan,accept,,
+10,roman,nahi,reject,,
+11,roman,adtalis hazaar se kam nahi hoga,counter,48000,floor price - 'nahi' does not cancel the amount
+12,roman,sadhe adtalis hazaar de do,counter,48500,sadhe = +0.5
+13,roman,pachas hazaar lagega bhai,counter,50000,
+14,roman,dedh lakh,counter,150000,dedh = 1.5
+15,roman,sawa lakh mein kar denge,counter,125000,sawa = +0.25
+16,roman,paune pachas hazaar final,counter,49750,paune = -0.25
+17,roman,45 mein chalega,accept,45000,
+18,roman,"nahi chalega bhai, rate kam hai",counter,,wants more but names no figure
+19,roman,itne mein nahi hoga,counter,,wants more but names no figure
+20,roman,45 mein nahi hoga,counter,,refuses 45 - must NOT be read as 45000
+21,roman,rehne do,reject,,
+22,roman,dusri gaadi dekh lo,reject,,
+23,roman,gaadi khali nahi hai,reject,,
+24,roman,main sochke batata hoon,unclear,,later - not a yes
+25,roman,baad mein call karo,unclear,,
+26,roman,abhi busy hoon baad mein baat karte hain,unclear,,busy now - postpone not reject
+27,roman,kahan se kahan tak hai,unclear,,question about the load
+28,roman,hello kaun bol raha hai,unclear,,
+29,roman,theek hai book kar do,accept,,
+30,roman,pakka,accept,,
+31,roman,haan haan done,accept,,
+32,roman,chhiyalis kar do,counter,46000,
+33,roman,bas saintalis de do,counter,47000,
+34,roman,18 ton hai na? 52 hazaar lagega,counter,52000,18 is tonnes not money
+35,roman,"45 nahi chalega, 49 do",counter,49000,two numbers - the refused one is 45
+36,roman,ikyavan,counter,51000,
+37,roman,pachpan se neeche nahi,counter,55000,
+38,roman,ek lakh das hazaar,counter,110000,
+39,roman,adtalis hazaar paanch sau,counter,48500,
+40,roman,theek nahi hai,reject,,
+41,roman,hmm,unclear,,
+42,roman,doosra load mil gaya,reject,,
+43,devanagari,हाँ जी ठीक है,accept,,
+44,devanagari,हां चलेगा,accept,,
+45,devanagari,अड़तालीस हज़ार से कम नहीं होगा,counter,48000,
+46,devanagari,साढ़े अड़तालीस हज़ार दे दो,counter,48500,
+47,devanagari,पचास हजार लगेगा भाई,counter,50000,
+48,devanagari,डेढ़ लाख,counter,150000,
+49,devanagari,नहीं भाई गाड़ी खाली नहीं है,reject,,
+50,devanagari,रहने दो,reject,,
+51,devanagari,मैं सोच के बताता हूं,unclear,,
+52,devanagari,बाद में कॉल करना,unclear,,
+53,devanagari,हाँ जी बोलो,unclear,,
+54,devanagari,पैंतालीस में चलेगा,accept,45000,
+55,devanagari,पक्का बुक कर दो,accept,,
+56,devanagari,४८००० लगेगा,counter,48000,Devanagari digits
+57,devanagari,48 हज़ार,counter,48000,
+58,devanagari,छियालीस कर दो,counter,46000,
+59,devanagari,सैंतालीस दे दो,counter,47000,
+60,devanagari,इतने में नहीं होगा,counter,,
+61,devanagari,दूसरी गाड़ी देख लो,reject,,
+62,devanagari,ओके डन,accept,,
+63,devanagari,45 नहीं चलेगा 49 दो,counter,49000,
+64,devanagari,पचपन से नीचे नहीं,counter,55000,
+65,devanagari,कहाँ से कहाँ तक है,unclear,,
+66,devanagari,हम्म,unclear,,
+67,devanagari,हाँ,accept,,
+68,devanagari,नहीं,reject,,
+69,devanagari,पौने पचास हज़ार,counter,49750,
+70,devanagari,सवा लाख,counter,125000,
+71,roman,do hazaar aur badha do,counter,,+2000 on our offer - must NOT be read as an ask of 2000
+72,devanagari,दो हज़ार और बढ़ा दो,counter,,+2000 on our offer
+73,roman,haan bhai 46 me kar dunga,accept,46000,
+74,roman,aapke saath kaam karenge,unclear,,'saath' = with - not 60
+75,roman,10 baje loading ho jayegi,unclear,,10 o'clock - not money
+76,devanagari,सत्तावन हज़ार पांच सौ,counter,57500,
+77,roman,saintalis se ek rupaya kam nahi,counter,47000,

@@ -48,6 +48,16 @@ def test_reply_understanding():
     assert classify_reply("book karo 90k")[0] == "counter"   # 'book' must not read as 'ok'
 
 
+def test_hindi_reply_phrases():
+    """Every phrase in tests/data/reply_phrases.csv (typed, Roman and Devanagari speech) is understood."""
+    import csv
+    from pathlib import Path
+    with open(Path(__file__).parent / "data" / "reply_phrases.csv", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            want = (r["intent"], float(r["amount"]) if r["amount"] else None)
+            assert classify_reply(r["text"]) == want, f"#{r['id']} {r['text']!r}"
+
+
 def _pair():
     load = Load("L1", "S1", "Apex", "+919800000001", "pune", "chennai", 12, "container", REF)
     truck = Truck("T1", "O1", "Ramesh Yadav", "+919800000002", "MH12AB1234", "container", 15, "pune", REF,
@@ -71,7 +81,87 @@ def test_negotiation_books_within_ceiling():
     co.carrier_reply("T1", f"{int(first_offer * 1.08)} lagega")
     assert deal.state == "searching" and deal.threads["T1"].offer > first_offer
     co.carrier_reply("T1", "ok")
+    assert deal.state == "searching" and deal.threads["T1"].pending   # read-back "₹X pakka?" first
+    co.carrier_reply("T1", "haan pakka")
     assert deal.state == "booked" and deal.price <= deal.ceiling
+
+
+def _searching():
+    load, truck = _pair()
+    co = Coordinator()
+    co.add_trucks([truck])
+    deal = co.post_load(load)
+    co.shipper_reply("L1", "ok")
+    return co, deal, deal.threads["T1"]
+
+
+def test_readback_no_does_not_book():
+    """W2: a misheard lower figure is read back; 'nahi' keeps negotiating instead of booking it."""
+    co, deal, th = _searching()
+    offer = th.offer
+    co.carrier_reply("T1", f"haan {int(offer * 0.7)} chalega")
+    assert deal.state == "searching" and th.pending == int(offer * 0.7)
+    co.carrier_reply("T1", "nahi nahi")
+    assert deal.state == "searching" and th.pending is None and th.state == "open"
+    co.carrier_reply("T1", "theek hai")
+    co.carrier_reply("T1", "haan")
+    assert deal.state == "booked" and deal.price == offer
+
+
+def test_readback_unclear_never_books():
+    co, deal, th = _searching()
+    co.carrier_reply("T1", "ok")
+    for _ in range(4):
+        co.carrier_reply("T1", "haan bataiye")
+    assert deal.state == "searching"
+
+
+def test_shipper_ok_cannot_ratchet_price():
+    """W1: one approval per owner; asks far above the market band are never put to the shipper."""
+    co, deal, th = _searching()
+    high = deal.band[2]
+    for _ in range(4):                                # owner holds out above the ceiling
+        co.carrier_reply("T1", f"{int(high * 1.2)} lagega")
+    assert deal.state == "need_approval"
+    co.shipper_reply("L1", "ok")                      # shipper approves 1.2x once
+    co.carrier_reply("T1", f"{int(high * 1.9)} lagega")   # owner raises again
+    assert deal.state != "need_approval" or co._best_over_cap(deal) is None
+    co.shipper_reply("L1", "haan")
+    assert deal.state != "booked"
+
+
+def test_far_above_band_not_offered_to_shipper():
+    co, deal, th = _searching()
+    for _ in range(4):
+        co.carrier_reply("T1", f"{int(deal.band[2] * 5)} lagega")
+    assert deal.state == "no_trucks"
+
+
+def test_critical_reply_findings():
+    """U1-U8 from docs/review-findings.md."""
+    from truckmatch.llm import classify_reply as c
+    expect = {
+        "not ok": "reject", "not okay bhai": "reject",                                   # U1
+        "haan bataiye": "unclear", "हां बताइए": "unclear", "हांजी बोलिये": "unclear",       # U2
+        "haanji namaste": "unclear", "haan sun raha hoon": "unclear", "haan ek second": "unclear",
+        "ha ha ha": "unclear",
+        "theek hai sochta hoon": "unclear", "ok I will think": "unclear",                 # U3
+        "ok call you later": "unclear",
+        "chalega kya?": "unclear",                                                         # U4
+        "haan haan 45 mein toh kabhi nahi": "counter",                                     # U5
+        "45 ok but advance 30": "unclear", "ok 45, 25000 advance": "unclear",               # U6
+        "theek hai par advance 40 chahiye": "unclear", "haan ji, 80% advance": "unclear",
+        "40 se 45 ke beech": "unclear", "50 ya 45, jo theek lage": "unclear",              # U7
+        "theek hai na": "accept",
+    }
+    for text, intent in expect.items():
+        assert c(text)[0] == intent, (text, c(text))
+    assert c("50 mein chalega kya?") == ("counter", 50000)                                 # U4
+    assert c("haan haan 45 mein toh kabhi nahi")[1] is None                                # U5
+    assert c("44 5 hundred ok") == ("accept", 44500)                                       # U8
+    assert c("48 500") == ("counter", 48500)
+    assert c("47 aur 500") == ("counter", 47500)
+    assert c("पचपन हज़ार रुपये से कम नहीं होगा") == ("counter", 55000)
 
 
 def test_walked_away_owner_is_not_booked():
@@ -95,3 +185,44 @@ def test_api_message_flow():
                                  "text": "Need truck Pune to Chennai 12 ton auto parts 32ft container today"})
     assert any(m["role"] == "shipper" for m in r.json()["sent"])
     assert c.get("/deals").json()[0]["state"] == "quoted"
+
+
+def test_amount_to_hindi_words_round_trip():
+    """Prices spoken by the agent (TTS) must read back to the same number."""
+    from truckmatch.hindi import amount_to_hindi_words, ask_amount
+    assert amount_to_hindi_words(48500) == "अड़तालीस हज़ार पाँच सौ रुपये"
+    for x in list(range(1000, 200000, 250)) + [49750, 125000, 150000, 999999]:
+        assert ask_amount(amount_to_hindi_words(x))[0] == x, x
+
+
+def test_plain_no_asks_for_rate_before_closing():
+    """'नहीं…' cut short is often 'नहीं, इतने में नहीं होगा': ask the owner's rate once, then negotiate."""
+    co, deal, th = _searching()
+    co.carrier_reply("T1", "नहीं")
+    assert th.state == "open" and th.asked_rate and "rate" in co.outbox[-1].text.lower()
+    co.carrier_reply("T1", f"{int(th.offer * 1.1)} lagega")
+    assert th.state == "open" and th.last_ask
+
+
+def test_second_no_closes():
+    co, deal, th = _searching()
+    co.carrier_reply("T1", "nahi")
+    co.carrier_reply("T1", "nahi bhai")
+    assert th.state == "rejected"
+
+
+def test_walkaway_closes_at_once():
+    co, deal, th = _searching()
+    co.carrier_reply("T1", "गाड़ी खाली नहीं है")
+    assert th.state == "rejected" and not th.asked_rate
+
+
+def test_sounds_unfinished():
+    """Turn-taking: wait a little longer when the owner stops mid-number or mid-thought."""
+    from truckmatch.hindi import sounds_unfinished as u
+    for t in ["अड़तालीस", "पचास", "एक लाख", "देखो भाई", "सैंतालीस", "48", "adtalis", "ek lakh", "pachas aur",
+              "theek hai lekin", "sadhe"]:
+        assert u(t), t
+    for t in ["हाँ", "नहीं", "हाँ पक्का", "ठीक है", "पचपन हज़ार", "थोड़ा और बढ़ा दो", "उनसठ हज़ार नौ सौ",
+              "डेढ़ लाख", "सवा लाख", "dedh lakh", "kar do", "48000", "हाँ ठीक है", "रुको"]:
+        assert not u(t), t

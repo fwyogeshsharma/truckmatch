@@ -268,3 +268,46 @@ def amount_to_hindi_words(amount: float, rupaye: bool = True) -> str:
     if n:
         parts.append(_SPOKEN[n])
     return " ".join(parts) + (" रुपये" if rupaye else "")
+
+
+# ------------------------------------------------------------ facts -> spoken Hindi (voice calls)
+CITY_HI = {
+    "pune": "पुणे", "mumbai": "मुंबई", "chennai": "चेन्नई", "delhi": "दिल्ली", "new delhi": "नई दिल्ली",
+    "bangalore": "बैंगलोर", "bengaluru": "बेंगलुरु", "hyderabad": "हैदराबाद", "kolkata": "कोलकाता",
+    "ahmedabad": "अहमदाबाद", "surat": "सूरत", "jaipur": "जयपुर", "lucknow": "लखनऊ", "kanpur": "कानपुर",
+    "nagpur": "नागपुर", "indore": "इंदौर", "bhopal": "भोपाल", "nashik": "नासिक", "aurangabad": "औरंगाबाद",
+    "ludhiana": "लुधियाना", "amritsar": "अमृतसर", "chandigarh": "चंडीगढ़", "gurgaon": "गुड़गांव",
+    "gurugram": "गुरुग्राम", "noida": "नोएडा", "ghaziabad": "गाज़ियाबाद", "agra": "आगरा", "varanasi": "वाराणसी",
+    "patna": "पटना", "ranchi": "रांची", "raipur": "रायपुर", "vadodara": "वडोदरा", "rajkot": "राजकोट",
+    "coimbatore": "कोयंबटूर", "madurai": "मदुरै", "kochi": "कोच्चि", "vizag": "वाइज़ैग",
+    "visakhapatnam": "विशाखापत्तनम", "vijayawada": "विजयवाड़ा", "guwahati": "गुवाहाटी",
+    "bhubaneswar": "भुवनेश्वर", "goa": "गोवा", "kolhapur": "कोल्हापुर", "sandila": "संडीला",
+    "hosur": "होसुर", "bhiwandi": "भिवंडी", "panipat": "पानीपत", "meerut": "मेरठ", "jodhpur": "जोधपुर",
+    "udaipur": "उदयपुर", "kota": "कोटा", "jamshedpur": "जमशेदपुर", "dhanbad": "धनबाद", "allahabad": "इलाहाबाद",
+    "prayagraj": "प्रयागराज", "gorakhpur": "गोरखपुर", "bareilly": "बरेली", "dehradun": "देहरादून",
+}
+MONTH_HI = ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर",
+            "नवंबर", "दिसंबर"]
+_MONTH_EN = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+
+
+def spoken_facts(facts: dict) -> dict:
+    """Make template facts speakable by a Hindi voice: prices and numbers in words, cities and dates in
+    Devanagari. Unknown cities stay as written (the voice reads simple Roman words reasonably)."""
+    out = dict(facts)
+    for k in ("price", "ask", "fee", "fair", "low", "high", "ceiling"):
+        if isinstance(out.get(k), (int, float)):
+            out[k] = amount_to_hindi_words(out[k])
+    for k in ("origin", "dest"):
+        if isinstance(out.get(k), str):
+            out[k] = CITY_HI.get(out[k].strip().lower(), out[k])
+    w = out.get("weight")
+    if isinstance(w, (int, float)):
+        out["weight"] = amount_to_hindi_words(w, rupaye=False) if float(w).is_integer() else str(w)
+    d = out.get("date")
+    if isinstance(d, str):                                   # "17 Dec" -> "सत्रह दिसंबर"
+        parts = d.split()
+        if len(parts) == 2 and parts[0].isdigit() and parts[1][:3].lower() in _MONTH_EN:
+            out["date"] = (amount_to_hindi_words(int(parts[0]), rupaye=False) + " "
+                           + MONTH_HI[_MONTH_EN.index(parts[1][:3].lower())])
+    return out

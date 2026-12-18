@@ -1,0 +1,16 @@
+
+# Secrets: Plivo, Hugging Face, Anthropic keys
+.env
+.env.*
+
+# Project Python environment
+.venv/
+__pycache__/
+
+# IDE
+.idea/
+
+# Call logs and recordings (owner phone numbers, prices)
+logs/
+.venv-parler/
+voice/tools/

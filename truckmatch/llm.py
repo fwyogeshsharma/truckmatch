@@ -200,6 +200,27 @@ T = {
 }
 T["hi"] = T["hinglish"]   # Devanagari templates can be added; Hinglish is the WhatsApp norm
 
+# Phone calls: spoken Hindi in Devanagari for the voice (Indic Parler / indic-tiny). Prices, numbers, cities and
+# dates are turned into words by hindi.spoken_facts, so "₹48,500" is said "अड़तालीस हज़ार पाँच सौ रुपये".
+# Short sentences: a phone line is harder to follow than a chat. Details (address, phone) go on WhatsApp.
+T["voice"] = dict(T["hinglish"], **{
+    "carrier_offer": "नमस्ते जी, मैं ट्रकमैच से बोल रही हूँ। {origin} से {dest} का लोड है, {weight} टन, "
+                     "{date} को लोडिंग। भाड़ा {price}। आपसे कोई कमीशन नहीं लिया जाएगा। चलेगा?",
+    "carrier_counter": "इस ट्रिप के लिए हम {price} दे सकते हैं। ये आज के मार्केट रेट के आस-पास है। चलेगा?",
+    "carrier_final": "{price} फ़ाइनल है, पार्टी ने अप्रूव किया है। पक्का करें?",
+    "carrier_readback": "एक बार कन्फ़र्म कर दीजिए। {price}, पक्का? हाँ या नहीं बोलिए।",
+    "carrier_confirmed": "बुकिंग पक्की हो गई। {origin} से {dest}, {price}। {date} को लोडिंग है। "
+                         "पूरी जानकारी व्हाट्सऐप पर भेज रहे हैं। धन्यवाद।",
+    "carrier_closed": "ठीक है, धन्यवाद। आपके रूट का अगला लोड आते ही बताएंगे।",
+    "carrier_ask_rate": "ठीक है। आप फिर अपना प्राइस या रेट बता दीजिए, कितने में चलेगा?",
+    "carrier_lost": "माफ़ कीजिए, ये लोड अभी बुक हो गया। अगला लोड आपके रूट पर बताएंगे।",
+    # Call-only lines (said by the voice agent itself, not by the Coordinator)
+    "voice_didnt_catch": "माफ़ कीजिए, ठीक से सुनाई नहीं दिया। एक बार फिर बोलिए?",
+    "voice_are_you_there": "हैलो, क्या आप मुझे सुन पा रहे हैं?",
+    "voice_bye_silent": "लगता है आवाज़ नहीं आ रही। मैं बाद में फिर कॉल करती हूँ। धन्यवाद।",
+    "voice_callback": "ठीक है, मैं पार्टी से बात करके आपको वापस बताती हूँ। धन्यवाद।",
+})
+
 
 class LLM:
     def __init__(self, model: str = "claude-sonnet-5-5"):
@@ -218,6 +239,9 @@ class LLM:
 
     def speak(self, key: str, lang: str, **facts) -> str:
         """Fill the template. If Claude is available, let it polish the wording without changing facts."""
+        if lang == "voice":                                  # phone call: spoken Hindi, never rewritten by an LLM
+            from .hindi import spoken_facts
+            return T["voice"][key].format(**spoken_facts(facts))
         text = T.get(lang, T["en"])[key].format(**facts)
         if not self.online:
             return text

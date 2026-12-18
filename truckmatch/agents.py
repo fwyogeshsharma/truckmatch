@@ -77,8 +77,13 @@ class Coordinator:
         self.deals: dict[str, Deal] = {}
         self.outbox: list[Message] = []
         self.truck_busy: dict[str, str] = {}   # truck_id -> load_id under live negotiation/booked
+        self.voice_phones: set[str] = set()     # owners reached by phone call: their messages are spoken Hindi
+        self.trace: list[dict] = []             # why each decision was taken (read by the call tracker; never used to decide)
 
     # ------------------------------------------------------------ helpers
+    def _trace(self, step: str, **data):
+        self.trace.append({"step": step, **data})
+
     def _send(self, to, role, ref, text, deal: Deal):
         m = Message(to, role, ref, text)
         self.outbox.append(m)
@@ -123,8 +128,13 @@ class Coordinator:
                                                        load.weight_tonnes, load.pickup_date)
         deal.band = (low, fair, high)
         deal.candidates = self.matcher.candidates(load, self.free_trucks(), k=12)
+        self._trace("price_band", load=load.load_id, low=low, fair=fair, high=high, km=km,
+                    source="ML price model" if getattr(self.matcher.price, "models", None) is not None
+                    else "price formula (no trained model loaded)")
         # Ceiling: the shipper's own budget if given, else the top of the market band.
         deal.ceiling = min(load.budget_inr, high) if load.budget_inr and load.budget_inr >= low else high
+        self._trace("ceiling", ceiling=deal.ceiling, budget=load.budget_inr,
+                    why="shipper budget" if load.budget_inr and load.budget_inr >= low else "top of market band")
         if not deal.candidates:
             deal.state = "no_trucks"
             msg = self._say("shipper_no_trucks", deal.lang)
@@ -180,9 +190,16 @@ class Coordinator:
             if m.truck_id in self.truck_busy:
                 continue
             truck = self.trucks[m.truck_id]
-            th = Thread(match=m, truck=truck, lang=detect_language(truck.notes) if truck.notes else "hinglish")
+            lang = ("voice" if truck.phone in self.voice_phones
+                    else detect_language(truck.notes) if truck.notes else "hinglish")
+            th = Thread(match=m, truck=truck, lang=lang)
             # Opening offer: lower part of the band, never above the shipper's ceiling.
             th.offer = round(min(m.price_low_inr + 0.25 * (m.fair_price_inr - m.price_low_inr), deal.ceiling), -2)
+            self._trace("opening_offer", truck=truck.truck_id, offer=th.offer, rule="low + 25% of (fair - low), max ceiling",
+                        accept_probability=round(m.accept_probability, 3),
+                        accept_source="ML acceptance model" if getattr(self.matcher.accept, "model", None) is not None
+                        else "acceptance formula (no trained model loaded)",
+                        match_score=round(m.score, 3), reasons=m.reasons)
             deal.threads[truck.truck_id] = th
             self.truck_busy[truck.truck_id] = deal.load.load_id
             L = deal.load
@@ -206,36 +223,55 @@ class Coordinator:
             return
         deal.log.append({"dir": "in", "role": "carrier", "ref": truck_id, "text": text})
         decision, ask = classify_reply(text)
+        self._trace("understood", by="rules (classify_reply)", text=text, decision=decision, amount=ask)
         if decision == "unclear" and self.llm.online:
             j = self.llm.understand(text, "reply")
             decision, ask = j.get("decision", "unclear"), j.get("amount_inr")
+            self._trace("understood", by="LLM", decision=decision, amount=ask, raw=j)
+        elif decision == "unclear":
+            self._trace("llm_skipped", why="LLM not configured (offline)")
+        self._trace("state_before", offer=th.offer, round=th.round, pending=th.pending, last_ask=th.last_ask,
+                    ceiling=deal.ceiling, asked_rate=th.asked_rate)
         if th.pending is not None:                       # we asked "₹X pakka?": only a clear yes books
             price, th.pending = th.pending, None
             if decision == "accept" and (not ask or abs(ask - price) <= 0.005 * price):
+                self._trace("rule", name="readback_yes", why=f"clear yes to read-back of {price:,.0f}", action="book")
                 self._book(deal, th, price)
                 return
             if decision == "unclear" and th.readbacks < READBACK_TRIES:
+                self._trace("rule", name="readback_unclear", why=f"unclear answer to read-back (try {th.readbacks + 1})",
+                            action="read back again")
                 self._confirm(deal, th, price, again=True)   # ask once more
                 return
             if decision in ("reject", "unclear"):
+                self._trace("rule", name="readback_no", why=f"{decision} to read-back: probably misheard",
+                            action=f"restate our offer {th.offer:,.0f}")
                 # "nahi" to the read-back: we probably misheard him. Restate our offer, don't close.
                 self._send(th.truck.phone, "carrier", truck_id,
                            self._say("carrier_counter", th.lang, price=th.offer), deal)
                 return
             # a new figure ("nahi, 65" or "haan 50"): fall through and negotiate on it
         if ask and ask < 0.5 * th.offer:
+            self._trace("guard", name="far_below_offer", why=f"{ask:,.0f} < half our offer {th.offer:,.0f}",
+                        effect="treated as unclear")
             decision, ask = "unclear", None             # far below our own offer: misheard or a difference, ask again
         if decision == "accept" and ask and ask > th.offer:
+            self._trace("guard", name="accept_above_offer", why=f"'yes' with {ask:,.0f} > our offer {th.offer:,.0f}",
+                        effect="treated as counter")
             decision = "counter"                        # "50 chalega" against our 45: he is asking 50, not agreeing to 45
         if decision == "accept":
+            self._trace("rule", name="accept", why="owner agreed", action="read back price before booking")
             self._confirm(deal, th, ask if ask and ask <= th.offer else th.offer)
             return
         if decision == "reject":
             if not th.asked_rate and not is_walkaway(text):
                 # A plain "nahi" is often "nahi, itne mein nahi hoga" cut short: ask for his rate, don't close.
+                self._trace("rule", name="plain_no", why="plain 'nahi', first time", action="ask the owner's rate")
                 th.asked_rate = True
                 self._send(th.truck.phone, "carrier", truck_id, self._say("carrier_ask_rate", th.lang), deal)
                 return
+            self._trace("rule", name="reject", why="walk-away words" if is_walkaway(text) else "second 'nahi'",
+                        action="close politely")
             th.walked = True
             self._close(deal, th, "rejected")
             return
@@ -243,18 +279,27 @@ class Coordinator:
             th.last_ask = ask
             th.round += 1
             if ask <= th.offer:                         # asked for less than offered: take it, honestly
+                self._trace("rule", name="ask_below_offer", why=f"ask {ask:,.0f} <= our offer {th.offer:,.0f}",
+                            action=f"read back {ask:,.0f}")
                 self._confirm(deal, th, ask)
                 return
             if ask <= deal.ceiling and (ask - th.offer) / ask < 0.015:
+                self._trace("rule", name="small_gap", why=f"gap {(ask - th.offer) / ask:.1%} < 1.5%",
+                            action=f"read back {ask:,.0f}")
                 self._confirm(deal, th, ask)                # gap under 1.5%: not worth another round
                 return
             if th.round > MAX_ROUNDS:                    # final figure already given and refused
+                self._trace("rule", name="rounds_over", why=f"round {th.round} > {MAX_ROUNDS}", action="close")
                 self._close(deal, th, "rejected")
                 return
             if th.round == MAX_ROUNDS:
                 if ask <= deal.ceiling:
+                    self._trace("rule", name="last_round_within_ceiling",
+                                why=f"last round, ask {ask:,.0f} <= ceiling {deal.ceiling:,.0f}", action=f"read back {ask:,.0f}")
                     self._confirm(deal, th, ask)
                     return
+                self._trace("rule", name="final_offer", why=f"last round, ask {ask:,.0f} > ceiling {deal.ceiling:,.0f}",
+                            action=f"final offer = ceiling {round(deal.ceiling, -2):,.0f}")
                 th.offer = round(deal.ceiling, -2)
                 self._send(th.truck.phone, "carrier", truck_id,
                            self._say("carrier_final", th.lang, price=th.offer), deal)
@@ -262,11 +307,15 @@ class Coordinator:
             # Concede part of the gap; concede less early (Boulware-style), more later.
             share = [0.35, 0.55, 0.8][min(th.round - 1, 2)]
             new = th.offer + share * (min(ask, deal.ceiling) - th.offer)
+            self._trace("rule", name="concede", why=f"ask {ask:,.0f} > offer {th.offer:,.0f}, round {th.round}",
+                        action=f"move {share:.0%} of the gap (capped at ceiling {deal.ceiling:,.0f}) -> "
+                               f"{round(min(new, deal.ceiling), -2):,.0f}")
             th.offer = round(min(new, deal.ceiling), -2)
             self._send(th.truck.phone, "carrier", truck_id,
                        self._say("carrier_counter", th.lang, price=th.offer), deal)
             return
         # unclear: repeat the offer once
+        self._trace("rule", name="unclear", why="no clear yes/no/price", action=f"repeat our offer {th.offer:,.0f}")
         self._send(th.truck.phone, "carrier", truck_id,
                    self._say("carrier_counter", th.lang, price=th.offer), deal)
 
