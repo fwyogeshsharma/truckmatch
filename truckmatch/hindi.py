@@ -62,7 +62,7 @@ _NUMBERS = {
     51: "ikyaavan ikyavan|इक्यावन", 52: "baavan|बावन", 53: "tirepan|तिरेपन", 54: "chauvan|चौवन",
     55: "pachpan|पचपन", 56: "chhappan|छप्पन", 57: "sattaavan|सत्तावन", 58: "atthaavan|अट्ठावन",
     59: "unsath|उनसठ", 60: "saath|साठ", 61: "iksath|इकसठ", 62: "baasath|बासठ", 63: "tirsath|तिरसठ",
-    64: "chaunsath|चौंसठ", 65: "painsath|पैंसठ", 66: "chhiyaasath|छियासठ", 67: "sadsath|सड़सठ",
+    64: "chaunsath chausath|चौंसठ चौसठ", 65: "painsath paisath|पैंसठ पैसठ", 66: "chhiyaasath|छियासठ", 67: "sadsath|सड़सठ",
     68: "adsath|अड़सठ", 69: "unhattar|उनहत्तर", 70: "sattar|सत्तर", 71: "ikhattar|इकहत्तर",
     72: "bahattar|बहत्तर", 73: "tihattar|तिहत्तर", 74: "chauhattar|चौहत्तर", 75: "pachhattar|पचहत्तर",
     76: "chhihattar|छिहत्तर", 77: "sathattar|सतहत्तर", 78: "athhattar athattar|अठहत्तर अठत्तर", 79: "unyaasi unaasi unnasi|उन्यासी उनासी उन्नासी उनयासी",
@@ -291,6 +291,10 @@ MONTH_HI = ["जनवरी", "फ़रवरी", "मार्च", "अप�
 _MONTH_EN = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 
 
+TRUCK_HI = {"container": "कंटेनर", "open_body": "ओपन बॉडी", "trailer": "ट्रेलर", "tanker": "टैंकर",
+            "tipper": "टिपर", "reefer": "रीफ़र", "lcv": "छोटी"}
+
+
 def spoken_facts(facts: dict) -> dict:
     """Make template facts speakable by a Hindi voice: prices and numbers in words, cities and dates in
     Devanagari. Unknown cities stay as written (the voice reads simple Roman words reasonably)."""
@@ -301,6 +305,10 @@ def spoken_facts(facts: dict) -> dict:
     for k in ("origin", "dest"):
         if isinstance(out.get(k), str):
             out[k] = CITY_HI.get(out[k].strip().lower(), out[k])
+    if isinstance(out.get("truck"), str):
+        out["truck"] = TRUCK_HI.get(out["truck"].strip().lower(), out["truck"])
+    if isinstance(out.get("days"), (int, float)) and out["days"] >= 1:
+        out["days"] = amount_to_hindi_words(out["days"], rupaye=False)
     w = out.get("weight")
     if isinstance(w, (int, float)):
         out["weight"] = amount_to_hindi_words(w, rupaye=False) if float(w).is_integer() else str(w)

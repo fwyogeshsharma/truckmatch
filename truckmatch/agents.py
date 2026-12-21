@@ -26,6 +26,10 @@ PARALLEL_OFFERS = 3        # owners contacted at once for one load
 MAX_ROUNDS = 3             # counter-offers per owner before a final figure
 OVER_BAND_MAX = 1.3        # never ask the shipper to approve more than 1.3x the top of the market band (W1)
 READBACK_TRIES = 2         # "₹X pakka?" is repeated at most this many times on an unclear answer
+# Phone calls: one fixed price per load. The agent does not raise it when the owner asks for more (decided
+# 19 Dec 2026, after call 20261219-ae57d9 where it went 65,600 -> 67,100 -> 73,900). Chat still negotiates.
+FIXED_PRICE_VOICE = True
+FIXED_PRICE_HOLDS = 2      # "the rate is fixed" is said at most this many times, then the call closes politely
 
 
 @dataclass
@@ -259,6 +263,27 @@ class Coordinator:
             self._trace("guard", name="accept_above_offer", why=f"'yes' with {ask:,.0f} > our offer {th.offer:,.0f}",
                         effect="treated as counter")
             decision = "counter"                        # "50 chalega" against our 45: he is asking 50, not agreeing to 45
+        if FIXED_PRICE_VOICE and th.lang == "voice":
+            if decision == "reject":                     # no: close politely, we call again for another load
+                self._trace("rule", name="fixed_price_no", why="owner said no; price is fixed on calls",
+                            action="close politely")
+                th.walked = True
+                self._close(deal, th, "rejected")
+                return
+            if decision == "counter" and not (ask and ask <= th.offer):
+                th.last_ask = ask or th.last_ask
+                th.round += 1
+                if th.round > FIXED_PRICE_HOLDS:
+                    self._trace("rule", name="fixed_price_over", why=f"asked for more {th.round} times", action="close")
+                    th.walked = True                     # don't ask the shipper to pay more for this owner
+                    self._close(deal, th, "rejected")
+                    return
+                self._trace("rule", name="fixed_price_hold", why=f"owner wants more ({ask or 'no figure'}); price is "
+                            f"fixed on calls", action=f"hold {th.offer:,.0f} (time {th.round} of {FIXED_PRICE_HOLDS})")
+                self._send(th.truck.phone, "carrier", truck_id,
+                           self._say("carrier_fixed" if th.round == 1 else "carrier_fixed_last", th.lang,
+                                     price=th.offer), deal)
+                return
         if decision == "accept":
             self._trace("rule", name="accept", why="owner agreed", action="read back price before booking")
             self._confirm(deal, th, ask if ask and ask <= th.offer else th.offer)

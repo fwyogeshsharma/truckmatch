@@ -70,7 +70,9 @@ WAIT = ["baad mein", "baad me", "baadme", "sochke", "soch ke", "soch kar", "bata
         "think", "later", "call you", "call back", "will tell", "let me", "wait",
         "बाद में", "सोच", "बताता", "बताऊंगा", "देखता", "कॉल करो", "कॉल करना", "कौन", "कहां", "कब", "हेलो",
         "हैलो", "बोलो", "बोलिए", "बोलिये", "हम्म", "रुको", "बताइए", "बताइये", "बताओ", "सुन", "सुनिए", "सुनो",
-        "सेकंड", "नमस्ते", "नमस्कार", "सोचता", "सोचेंगे", "सोचना"]
+        "सेकंड", "नमस्ते", "नमस्कार", "सोचता", "सोचेंगे", "सोचना",
+        # "हाँ जी मालूम है" = "yes, I know", not a yes to the price (call 20261219, 14:31)
+        "maloom", "malum", "pata hai", "मालूम", "पता है"]
 # With an amount, these mean the owner is naming his own price, not accepting ours.
 ASKING = ["chahiye", "do", "dedo", "de do", "lagega", "final", "minimum", "kam se kam", "kar do", "karo",
           "se kam nahi", "se neeche nahi", "चाहिए", "दो", "दे दो", "लगेगा", "फाइनल", "कम से कम", "कर दो", "करो"]
@@ -97,6 +99,9 @@ def _relative(toks: list[str], a: dict) -> bool:
     """'do hazaar aur badha do' / '5000 extra': the figure is a difference, not a total."""
     near = toks[max(a["start"] - 1, 0):a["start"]] + toks[a["end"]:a["end"] + 1]
     return any(t in _REL for t in near)
+
+
+# Owner questions on a phone call (didn't hear, wait, route, tonnes, ...): see owner_queries.py.
 
 
 def classify_reply(text: str) -> tuple[str, float | None]:
@@ -202,24 +207,77 @@ T["hi"] = T["hinglish"]   # Devanagari templates can be added; Hinglish is the W
 
 # Phone calls: spoken Hindi in Devanagari for the voice (Indic Parler / indic-tiny). Prices, numbers, cities and
 # dates are turned into words by hindi.spoken_facts, so "₹48,500" is said "अड़तालीस हज़ार पाँच सौ रुपये".
-# Short sentences: a phone line is harder to follow than a chat. Details (address, phone) go on WhatsApp.
+# Short sentences: a phone line is harder to follow than a chat. Further details: our agent calls the owner back.
 T["voice"] = dict(T["hinglish"], **{
-    "carrier_offer": "नमस्ते जी, मैं ट्रकमैच से बोल रही हूँ। {origin} से {dest} का लोड है, {weight} टन, "
-                     "{date} को लोडिंग। भाड़ा {price}। आपसे कोई कमीशन नहीं लिया जाएगा। चलेगा?",
+    "carrier_offer": "नमस्ते जी, मैं तेज़ मैक्स से बोल रही हूँ। {origin} से {dest} का लोड है, {weight} टन, "
+                     "{date} को लोडिंग। भाड़ा {price}। चलेगा?",
     "carrier_counter": "इस ट्रिप के लिए हम {price} दे सकते हैं। ये आज के मार्केट रेट के आस-पास है। चलेगा?",
     "carrier_final": "{price} फ़ाइनल है, पार्टी ने अप्रूव किया है। पक्का करें?",
     "carrier_readback": "एक बार कन्फ़र्म कर दीजिए। {price}, पक्का? हाँ या नहीं बोलिए।",
     "carrier_confirmed": "बुकिंग पक्की हो गई। {origin} से {dest}, {price}। {date} को लोडिंग है। "
-                         "पूरी जानकारी व्हाट्सऐप पर भेज रहे हैं। धन्यवाद।",
-    "carrier_closed": "ठीक है, धन्यवाद। आपके रूट का अगला लोड आते ही बताएंगे।",
+                         "आगे की जानकारी के लिए हमारा एजेंट आपको कॉल करेगा। धन्यवाद।",
+    "carrier_closed": "ठीक है, मैं आपको दूसरे किसी लोड के लिए संपर्क करूँगी। धन्यवाद।",
+    # The price is fixed on calls: said when the owner asks for more (first time, then one last time).
+    "carrier_fixed": "इस रूट का रेट {price} फ़िक्स है, इससे ज़्यादा नहीं हो पाएगा। चलेगा?",
+    "carrier_fixed_last": "जी, {price} ही फ़ाइनल रेट है। हाँ या नहीं बोलिए।",
     "carrier_ask_rate": "ठीक है। आप फिर अपना प्राइस या रेट बता दीजिए, कितने में चलेगा?",
     "carrier_lost": "माफ़ कीजिए, ये लोड अभी बुक हो गया। अगला लोड आपके रूट पर बताएंगे।",
     # Call-only lines (said by the voice agent itself, not by the Coordinator)
     "voice_didnt_catch": "माफ़ कीजिए, ठीक से सुनाई नहीं दिया। एक बार फिर बोलिए?",
+    "voice_repeat_short": "जी, हमारे पास {origin} से {dest} का लोड है। भाड़ा {price}। {open_q}",
+    "voice_go_on": "जी, बोलिए।",
+    # The question that is open right now: every answer below ends with it (docs/owner-query-findings.md).
+    "open_offer": "चलेगा?",
+    "open_final": "पक्का करें?",
+    "open_yes_no": "हाँ या नहीं बोलिए।",
+    "open_rate": "आपका रेट क्या है?",
+    "open_readback": "{price} में चलेगा? हाँ या नहीं बोलिए।",
+    # Owner's questions about the load: one short fact from the load record, then the open question.
+    "q_route": "{origin} से माल उठाना है और {dest} पहुँचाना है। {weight} टन माल है, {truck} गाड़ी चाहिए, {date} को लोडिंग। {open_q}",
+    # Weight also names the truck: the ears often catch only "कितने टन" of "कितने टन का ट्रक चाहिए".
+    "q_weight": "{weight} टन माल है, {truck} गाड़ी चाहिए। {open_q}",
+    "q_truck_size": "{weight} टन माल है, तो {weight} टन या उससे बड़ी {truck} गाड़ी चाहिए। {open_q}",
+    "q_truck": "{truck} गाड़ी चाहिए। {open_q}",
+    "q_material": "माल {material} है। {open_q}",
+    "q_date": "{date} को लोडिंग है। {open_q}",
+    "q_rate": "भाड़ा {price} है। {open_q}",
+    "q_payment_advance": "अस्सी परसेंट एडवांस, बाकी माल पहुँचने पर। {open_q}",
+    "q_payment_days": "पेमेंट {days} दिन में मिलेगा। {open_q}",
+    "q_more": "जी। {truck} गाड़ी चाहिए, {weight} टन माल है। {date} को लोडिंग। भाड़ा {price}। {open_q}",
+    "q_who": "मैं तेज़ मैक्स से बोल रही हूँ, लोड के लिए कॉल किया है। {origin} से {dest} का लोड है, "
+             "भाड़ा {price}। {open_q}",
+    "q_purpose": "जी, हम ट्रक के लिए लोड देते हैं। {origin} से {dest} का लोड है, भाड़ा {price}। {open_q}",
+    "q_machine": "जी, मैं तेज़ मैक्स का कंप्यूटर सहायक हूँ। {origin} से {dest} का लोड है, भाड़ा {price}। {open_q}",
+    # Not in the load record, or needs the business's own answer (commission, where the number came from...).
+    "q_agent_will_tell": "ये जानकारी हमारा एजेंट कॉल करके बताएगा। {open_q}",
+    # These end the call politely.
+    "end_busy": "ठीक है जी, हम बाद में कॉल करेंगे। धन्यवाद।",
+    "end_wrong_number": "माफ़ कीजिए जी, गलत नंबर लग गया। धन्यवाद।",
+    "end_dont_call": "ठीक है जी, अब कॉल नहीं करेंगे। धन्यवाद।",
+    "end_human": "ठीक है जी, हमारा एजेंट आपको कॉल करेगा। धन्यवाद।",
+    # Fallback steps when the reply was not understood (no apology, a narrower question each time).
+    "nu_choice": "{price} में चलेगा? हाँ या नहीं बोलिए।",
+    "nu_give_up": "ठीक है जी, हमारा एजेंट आपको कॉल करके पूरी बात बताएगा। धन्यवाद।",
+    "repeat_give_up": "लगता है आवाज़ साफ़ नहीं आ रही। मैं थोड़ी देर में फिर कॉल करती हूँ। धन्यवाद।",
     "voice_are_you_there": "हैलो, क्या आप मुझे सुन पा रहे हैं?",
     "voice_bye_silent": "लगता है आवाज़ नहीं आ रही। मैं बाद में फिर कॉल करती हूँ। धन्यवाद।",
     "voice_callback": "ठीक है, मैं पार्टी से बात करके आपको वापस बताती हूँ। धन्यवाद।",
 })
+
+# The agent speaks of itself in the first person, and Hindi verbs show the speaker's gender: a female voice says
+# "बोल रही हूँ", a male voice "बोल रहा हूँ". The lines above are written female; set_agent_gender("male") rewrites
+# only those first-person endings ("आवाज़ नहीं आ रही" is about the line, not the speaker, and stays).
+_VOICE_FEMALE = dict(T["voice"])
+_MASCULINE = (("रही हूँ", "रहा हूँ"), ("ती हूँ", "ता हूँ"), ("ूँगी", "ूँगा"))
+
+
+def set_agent_gender(gender: str):
+    """'female' or 'male': must match the voice the mouth uses (voice/call_settings.py AGENT_VOICE)."""
+    for k, v in _VOICE_FEMALE.items():
+        if isinstance(v, str) and gender == "male":
+            for f, m in _MASCULINE:
+                v = v.replace(f, m)
+        T["voice"][k] = v
 
 
 class LLM:

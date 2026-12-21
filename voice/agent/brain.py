@@ -13,7 +13,8 @@ from pipecat.frames.frames import (BotStartedSpeakingFrame, BotStoppedSpeakingFr
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
 from truckmatch.agents import Coordinator
-from truckmatch.llm import T
+from truckmatch.llm import T, classify_reply
+from truckmatch.owner_queries import ENDS_CALL, call_intent
 from voice import call_settings as cfg
 from voice.agent.frames import OwnerSpeechFrame
 from voice.agent.trace import CallTrace
@@ -29,6 +30,13 @@ class TruckMatchBrain(FrameProcessor):
         self._silence: asyncio.Task | None = None
         self._max: asyncio.Task | None = None
         self.saved = None
+        self.opening: list[str] = []          # the opening offer, said again if the owner didn't hear it
+        # Three separate counters (docs/owner-query-findings.md): owner asked to repeat / we did not understand /
+        # owner silent. Each has its own steps; all go back to 0 when a reply is understood.
+        self.repeats = 0
+        self.not_understood = 0
+        self.last_reply = ""                  # the Coordinator's last line: tells which question is open
+        self.call_result = None               # how the call ended, when it was not a booking / plain no
 
     # ------------------------------------------------------------------ helpers
     def _thread(self):
@@ -64,11 +72,15 @@ class TruckMatchBrain(FrameProcessor):
         await asyncio.sleep(cfg.SILENCE_REPROMPT_SECS)
         if self.ending:
             return
-        if self.reprompts < cfg.SILENCE_REPROMPTS:
-            self.reprompts += 1
-            await self._say(T["voice"]["voice_are_you_there"], "silence")
+        self.reprompts += 1
+        if self.reprompts == 1 and self._thread()[1] is not None:
+            # First silence: he may simply have missed the question. Say it again, short.
+            await self._say(self._line("voice_repeat_short"), "silence 1: short offer again")
+        elif self.reprompts <= 1 + cfg.SILENCE_REPROMPTS:
+            await self._say(T["voice"]["voice_are_you_there"], "silence 2: are you there")
         else:
-            await self._say(T["voice"]["voice_bye_silent"], "silence")
+            self.call_result = "no_answer_retry"
+            await self._say(T["voice"]["voice_bye_silent"], "silence 3: call back later")
             await self._hang_up("owner silent")
 
     async def _max_timer(self):
@@ -84,7 +96,9 @@ class TruckMatchBrain(FrameProcessor):
         return {"deal_state": deal.state if deal else None, "thread_state": th.state if th else None,
                 "booked": bool(deal and deal.state == "booked" and deal.booked_truck == self.truck_id),
                 "price": deal.price if deal and deal.booked_truck == self.truck_id else None,
-                "last_offer": th.offer if th else None, "owner_last_ask": th.last_ask if th else None}
+                "last_offer": th.offer if th else None, "owner_last_ask": th.last_ask if th else None,
+                "call_result": "booked" if deal and deal.state == "booked" and deal.booked_truck == self.truck_id
+                else self.call_result or ("declined" if th and th.state in ("rejected", "over_cap") else None)}
 
     # ------------------------------------------------------------------ frames
     async def process_frame(self, frame: Frame, direction: FrameDirection):
@@ -94,7 +108,8 @@ class TruckMatchBrain(FrameProcessor):
             self._max = self.create_task(self._max_timer())
             self.log.setup(self.co.trace)                    # ML price band, ceiling, opening offer
             self.co.trace = []
-            for text in self._drain_mine():                  # the opening offer
+            self.opening = self._drain_mine()
+            for text in self.opening:                        # the opening offer
                 await self._say(text, "opening")
             return
         if isinstance(frame, (EndFrame, CancelFrame)):
@@ -120,15 +135,115 @@ class TruckMatchBrain(FrameProcessor):
         return {"offer": th.offer, "round": th.round, "read-back pending": th.pending, "last ask": th.last_ask,
                 "thread": th.state, "deal": deal.state}
 
+    # ------------------------------------------------------------------ owner's questions and the fallback steps
+    def _open_q(self) -> str:
+        """The question the owner still has to answer; every side answer ends with it."""
+        deal, th = self._thread()
+        if th is None:
+            return ""
+        if th.pending is not None:
+            return self.co._say("open_readback", "voice", price=th.pending)
+        if self.last_reply == T["voice"]["carrier_ask_rate"]:
+            return T["voice"]["open_rate"]
+        if self.last_reply.endswith(T["voice"]["open_yes_no"]):   # "…ही फ़ाइनल रेट है। हाँ या नहीं बोलिए।"
+            return T["voice"]["open_yes_no"]
+        if self.last_reply.endswith(T["voice"]["open_final"]):
+            return T["voice"]["open_final"]
+        return T["voice"]["open_offer"]
+
+    def _line(self, key: str) -> str:
+        """A template filled from the load record and the current offer (never a new price)."""
+        deal, th = self._thread()
+        L = deal.load
+        return self.co._say(key, "voice", origin=L.origin.title(), dest=L.destination.title(),
+                            weight=L.weight_tonnes, truck=L.truck_type, material=L.material,
+                            date=L.pickup_date.strftime("%d %b"), days=L.payment_terms_days,
+                            price=th.pending if th.pending is not None else th.offer,
+                            # these two lines already say the price: don't say it twice
+                            open_q=T["voice"]["open_yes_no"] if th.pending is not None and key in
+                            ("voice_repeat_short", "q_rate") else self._open_q())
+
+    async def _answer(self, intent: str):
+        deal, th = self._thread()
+        if intent in ENDS_CALL:                           # busy / wrong number / don't call / wants a person
+            self.call_result = {"busy": "call_back_later", "wrong_number": "wrong_number",
+                                "dont_call": "do_not_call", "human": "person_requested"}[intent]
+            await self._say(T["voice"][f"end_{intent}"], f"owner: {intent}")
+            await self._hang_up(self.call_result)
+            return
+        if intent == "stop":
+            await self._say(T["voice"]["voice_go_on"], "owner: wait")
+            return
+        if th is None:
+            await self._say(T["voice"]["voice_callback"], f"owner: {intent}, but no open offer")
+            return
+        if intent == "repeat":
+            await self._repeat_offer()
+            return
+        L = deal.load
+        key = {"route": "q_route", "weight": "q_weight", "truck": "q_truck", "truck_size": "q_truck_size", "date": "q_date", "rate": "q_rate",
+               "more": "q_more", "who": "q_who", "purpose": "q_purpose", "machine": "q_machine",
+               "material": "q_material" if L.material and L.material != "general" else "q_agent_will_tell",
+               "payment": "q_payment_advance" if L.payment_terms_days == 0 else "q_payment_days",
+               }.get(intent, "q_agent_will_tell")         # commission, number_source, other_detail: a person tells
+        await self._say(self._line(key), f"owner asked: {intent}")
+
+    async def _repeat_offer(self):
+        """Owner didn't hear. 1st: the whole opening line. 2nd: short. 3rd: the line is bad, call back later."""
+        self.repeats += 1
+        deal, th = self._thread()
+        if self.repeats >= 3:
+            self.call_result = "bad_line_retry"
+            await self._say(T["voice"]["repeat_give_up"], "owner didn't hear, 3rd time: call back later")
+            await self._hang_up("bad line")
+        elif self.repeats == 1 and self.opening and th.round == 0 and th.pending is None:
+            for text in self.opening:
+                await self._say(text, "owner didn't hear: opening again")
+        else:
+            await self._say(self._line("voice_repeat_short"), "owner didn't hear: short offer")
+
+    async def _not_understood(self):
+        """We heard nothing usable. No apology and no bare 'say again': a narrower question each time."""
+        self.not_understood += 1
+        deal, th = self._thread()
+        if th is None:
+            await self._say(T["voice"]["voice_callback"], "not understood, no open offer")
+        elif self.not_understood == 1:
+            await self._say(self._line("q_rate"), "not understood 1: narrow question")
+        elif self.not_understood == 2 and th.pending is None:
+            await self._say(self._line("nu_choice"), "not understood 2: closed choice")
+        elif self.not_understood == 2:
+            await self._say(self._open_q(), "not understood 2: read-back again")
+        else:
+            self.call_result = "not_understood_person_calls"
+            await self._say(T["voice"]["nu_give_up"], "not understood 3: a person will call")
+            await self._hang_up("not understood 3 times")
+
     async def _on_owner(self, text: str):
         logger.info(f"OWNER: {text}")
         if self.ending:
             return
-        if not text.strip():
-            self.log.owner_turn(text, [], self._state())
-            await self._say(T["voice"]["voice_didnt_catch"], "empty transcript")
-            return
         self.reprompts = 0
+        intent = call_intent(text) if text.strip() else None
+        decision = classify_reply(text)[0] if text.strip() else "empty"
+        deal, th = self._thread()
+        # Unknown words while no read-back is pending: our fallback steps. (During a read-back the Coordinator
+        # has its own rule: ask "पक्का?" once more, then restate the offer.)
+        lost = intent is None and (decision == "empty" or (decision == "unclear" and th is not None
+                                                           and th.pending is None))
+        if intent or lost:
+            step = {"step": "call_intent", "intent": intent or "not_understood", "open_question": self._open_q(),
+                    "counters": {"repeats": self.repeats, "not_understood": self.not_understood}}
+            self.log.owner_turn(text, [step], self._state())
+            if lost:
+                await self._not_understood()
+            else:
+                if intent != "repeat":
+                    self.repeats = 0
+                self.not_understood = 0
+                await self._answer(intent)
+            return
+        self.repeats = self.not_understood = 0           # a normal reply (yes / no / price): understood
         self.co.trace = []
         self.co.carrier_reply(self.truck_id, text)
         replies = self._drain_mine()
@@ -137,6 +252,8 @@ class TruckMatchBrain(FrameProcessor):
         deal, th = self._thread()
         for r in replies:
             await self._say(r)
+        if replies:
+            self.last_reply = replies[-1]
         open_ = th is not None and th.state == "open" and deal.state == "searching"
         if not replies and not open_ and not (deal and deal.state == "booked"):
             await self._say(T["voice"]["voice_callback"], "thread closed without a message")

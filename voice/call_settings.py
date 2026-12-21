@@ -23,6 +23,7 @@ VAD_STOP_SECS_RANGE = (0.6, 0.8)
 # (cut-offs at 0.8 s: 26% with it vs 32% without). Kept on (42 ms per check, no extra waits seen); re-test with real voices.
 SMART_TURN_ENABLED = True
 MAX_TURN_WAIT_SECS = 2.5           # never wait longer than this for the end of a turn
+MAX_TURN_AUDIO_SECS = 6.0          # a turn longer than this is answered at the next 0.8 s pause
 
 # "Sounds unfinished" rule (truckmatch.hindi.sounds_unfinished): if the transcript at the end of a turn stops on
 # a bare number ("अड़तालीस…"), "lakh", a joining word ("aur", "lekin") or a filler ("देखो भाई"), wait this much
@@ -49,5 +50,6 @@ SILENCE_REPROMPTS = 1           # after this many, say goodbye and end the call
 MAX_CALL_SECS = 300             # hard stop for one call
 EARS_URL = "http://127.0.0.1:8701"
 MOUTH_URL = "http://127.0.0.1:8702"
-AGENT_VOICE = "female"          # indic-tiny: female | male;  Parler: female = Divya, male = Rohit
+AGENT_VOICE = "male"            # indic-tiny: female | male;  Parler: female = Divya, male = Rohit
+                                # (the Hindi lines follow it: "बोल रहा हूँ" / "बोल रही हूँ")
 CALL_LOG_DIR = "logs/calls"     # one JSON per call (no database; decided 17 Dec 2026)

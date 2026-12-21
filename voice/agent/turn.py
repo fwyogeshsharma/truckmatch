@@ -29,6 +29,7 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
 from truckmatch.hindi import sounds_unfinished
 from truckmatch.llm import classify_reply
+from truckmatch.owner_queries import call_intent
 from voice import call_settings as cfg
 from voice.agent.clients import Ears, to_16k
 from voice.agent.frames import OwnerSpeechFrame
@@ -157,15 +158,21 @@ class HindiTurnTaker(FrameProcessor):
         unfinished = sounds_unfinished(text)
         decision, amount = classify_reply(text)
         # The words already make a complete answer (yes / no / a price): no need to wait for Smart Turn.
-        text_complete = decision in ("accept", "reject") or (decision == "counter" and bool(amount))
-        if unfinished:
+        text_complete = (decision in ("accept", "reject") or (decision == "counter" and bool(amount))
+                         or call_intent(text) is not None)        # "रुक जा", "सुनाई नहीं दे रहा", "हैलो"
+        long_turn = len(audio) / 2 / self.sr > cfg.MAX_TURN_AUDIO_SECS
+        if long_turn:
+            # Owner has talked a long time with short pauses (repeated "हैलो"s): answer now. Waiting longer made
+            # every check re-hear a longer recording, slower each time (0.5 s -> 8 s) until it timed out.
+            hold = cfg.VAD_STOP_SECS
+        elif unfinished:
             hold = cfg.VAD_STOP_SECS + cfg.UNFINISHED_EXTRA_WAIT_SECS
         elif turn_p > 0.5 or text_complete:
             hold = cfg.VAD_STOP_SECS
         else:
             hold = cfg.MAX_TURN_WAIT_SECS
         info = {"smart_turn_p": round(turn_p, 2), "sounds_unfinished": unfinished, "text_complete": text_complete,
-                "hold_secs": hold,
+                "hold_secs": hold, "long_turn": long_turn,
                 "stt_secs": round(stt_secs, 2), "check_secs": round(time.perf_counter() - t, 2)}
         logger.info(f"turn check: '{text}' {info}")
         if gen == self.check_gen and self.in_turn:
