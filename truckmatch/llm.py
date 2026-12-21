@@ -209,7 +209,7 @@ T["hi"] = T["hinglish"]   # Devanagari templates can be added; Hinglish is the W
 # dates are turned into words by hindi.spoken_facts, so "₹48,500" is said "अड़तालीस हज़ार पाँच सौ रुपये".
 # Short sentences: a phone line is harder to follow than a chat. Further details: our agent calls the owner back.
 T["voice"] = dict(T["hinglish"], **{
-    "carrier_offer": "नमस्ते जी, मैं तेज़ मैक्स से बोल रही हूँ। {origin} से {dest} का लोड है, {weight} टन, "
+    "carrier_offer": "नमस्ते जी, मैं तेज़ सेतु से बोल रही हूँ। {origin} से {dest} का लोड है, {weight} टन, "
                      "{date} को लोडिंग। भाड़ा {price}। चलेगा?",
     "carrier_counter": "इस ट्रिप के लिए हम {price} दे सकते हैं। ये आज के मार्केट रेट के आस-पास है। चलेगा?",
     "carrier_final": "{price} फ़ाइनल है, पार्टी ने अप्रूव किया है। पक्का करें?",
@@ -244,10 +244,10 @@ T["voice"] = dict(T["hinglish"], **{
     "q_payment_advance": "अस्सी परसेंट एडवांस, बाकी माल पहुँचने पर। {open_q}",
     "q_payment_days": "पेमेंट {days} दिन में मिलेगा। {open_q}",
     "q_more": "जी। {truck} गाड़ी चाहिए, {weight} टन माल है। {date} को लोडिंग। भाड़ा {price}। {open_q}",
-    "q_who": "मैं तेज़ मैक्स से बोल रही हूँ, लोड के लिए कॉल किया है। {origin} से {dest} का लोड है, "
+    "q_who": "मैं तेज़ सेतु से बोल रही हूँ, लोड के लिए कॉल किया है। {origin} से {dest} का लोड है, "
              "भाड़ा {price}। {open_q}",
     "q_purpose": "जी, हम ट्रक के लिए लोड देते हैं। {origin} से {dest} का लोड है, भाड़ा {price}। {open_q}",
-    "q_machine": "जी, मैं तेज़ मैक्स का कंप्यूटर सहायक हूँ। {origin} से {dest} का लोड है, भाड़ा {price}। {open_q}",
+    "q_machine": "जी, मैं तेज़ सेतु का कंप्यूटर सहायक हूँ। {origin} से {dest} का लोड है, भाड़ा {price}। {open_q}",
     # Not in the load record, or needs the business's own answer (commission, where the number came from...).
     "q_agent_will_tell": "ये जानकारी हमारा एजेंट कॉल करके बताएगा। {open_q}",
     # These end the call politely.
