@@ -1,15 +1,19 @@
 """Dial only the number asked for with `call <number>` in the app chat (Windows + Phone Link).
 
-    python -m voice.agent.dial_watch --backend http://<server ip>:8010
+    powershell -ExecutionPolicy Bypass -File voice\\run_dial_watch.ps1 --backend http://<server ip>:8010
 
-Waits for a request, opens that number in Phone Link (you press Call), runs the agent on that one call, then
-waits again. Without a request it answers nothing, so don't run sim_watch at the same time.
+The listener waits for a request. Each request opens its own "TruckMatch ALWAYS-ON agent" window, which opens the
+number in Phone Link (you press Call), talks on that one call and closes. Without a request nothing is answered,
+so don't run sim_watch at the same time.
 Note: the call detector can't see who is on the line. An incoming call that arrives while a request is waiting
 to connect would be taken for it.
 """
 import argparse
 import asyncio
+import ctypes
 import os
+import subprocess
+import sys
 import time
 
 import httpx
@@ -57,26 +61,51 @@ async def handle(a, number: str, ears: Ears, mouth: Mouth):
     add_to_call_list(t_start, folder)
 
 
-async def watch(a):
-    ears, mouth = Ears(), Mouth()
-    if not await services_ok(ears, mouth):
+async def agent_window(a):
+    """Runs inside the popped-up window: one requested number, one call."""
+    ctypes.windll.kernel32.SetConsoleTitleW(f"TruckMatch ALWAYS-ON agent - call {a.number}")
+    try:
+        ears, mouth = Ears(), Mouth()
+        if not await services_ok(ears, mouth):
+            print("Ears/mouth services are not running: bash voice/start_services.sh", flush=True)
+            return
+        check_setup()
+        await sim_call.prepare(ears, mouth)
+        await handle(a, a.number, ears, mouth)
+    finally:
+        print("This window closes in 30 s.", flush=True)
+        await asyncio.sleep(30)
+
+
+def open_agent_window(a, number: str) -> subprocess.Popen:
+    cmd = [sys.executable, "-X", "utf8", "-m", "voice.agent.dial_watch", "--number", number,
+           "--route", a.route, "--start-after", str(a.start_after), f"--script={a.script}"]
+    if a.no_barge_in:
+        cmd.append("--no-barge-in")
+    return subprocess.Popen(cmd, creationflags=subprocess.CREATE_NEW_CONSOLE)
+
+
+async def listen(a):
+    ctypes.windll.kernel32.SetConsoleTitleW("TruckMatch call listener")
+    if not await services_ok(Ears(), Mouth()):
         raise SystemExit("Ears/mouth services are not running: bash voice/start_services.sh")
-    check_setup()
-    await sim_call.prepare(ears, mouth)
     url = a.backend.rstrip("/") + "/call/next"
+    window = None
     async with httpx.AsyncClient(timeout=10) as c:
         (await c.get(url)).raise_for_status()             # wrong address: fail now; also drops a stale request
         print(f"READY: type  call <number>  in the app chat. Listening to {a.backend}", flush=True)
         while True:
             await asyncio.sleep(2)
+            if window and window.poll() is None:          # one call at a time: a new request waits (up to 2 min)
+                continue
             try:
                 number = (await c.get(url)).json().get("number")
             except (httpx.HTTPError, ValueError) as e:
                 logger.warning(f"backend not reachable: {e}")
                 continue
             if number:
-                await handle(a, number, ears, mouth)
-                print("READY for the next request.", flush=True)
+                print(f"Call requested: {number}. Opening the agent window.", flush=True)
+                window = open_agent_window(a, number)
 
 
 if __name__ == "__main__":
@@ -85,9 +114,10 @@ if __name__ == "__main__":
     ap.set_defaults(script="-")
     ap.add_argument("--start-after", type=float, default=3.0)
     ap.add_argument("--backend", default=os.environ.get("TRUCKMATCH_BACKEND", "http://127.0.0.1:8010"))
+    ap.add_argument("--number", help=argparse.SUPPRESS)          # set by the listener for the window it opens
     a = ap.parse_args()
     sim_call.setup_logs("logs/dial_watch_last.log")
     try:
-        asyncio.run(watch(a))
+        asyncio.run(agent_window(a) if a.number else listen(a))
     except KeyboardInterrupt:
         pass
