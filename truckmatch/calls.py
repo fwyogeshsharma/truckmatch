@@ -1,7 +1,7 @@
 """Chat commands that make the voice laptop phone truck owners.
 
     call <phone number>                  one number
-    call all  /  call all transporters   every "Ph:" number in the last truck list sent to you, one by one
+    call all  /  call above              every "Ph:" number in the last truck list sent to you, one by one
     call stop                            drop the numbers not dialled yet
 
 The backend holds the requests; voice/agent/dial_watch.py takes them one at a time.
@@ -14,7 +14,8 @@ from datetime import date
 
 IDLE_TTL_SECS = 120             # nobody picking requests up: drop them, never dial later when nobody expects it
 _ONE = re.compile(r"""^\s*call\s+["'“‘]?(\+?[\d\s\-]+?)["'”’]?\s*$""", re.I)
-_ALL = re.compile(r"""^\s*call\s+["'“‘]?all(\s+(the\s+)?(transporters?|trucks?|numbers?))?["'”’]?\s*$""", re.I)
+_ALL = re.compile(r"""^\s*call\s+["'“‘]?(all|(all\s+)?(of\s+)?(the\s+)?above)"""
+                  r"""(\s+(the\s+)?(truck\s+)?(owners?|transporters?|trucks?|numbers?|list))?["'”’]?\s*$""", re.I)
 _STOP = re.compile(r"^\s*(call\s+stop|stop\s+call(s|ing)?)\s*$", re.I)
 _LISTED = re.compile(r"Ph:\s*(?:\+?91)?([6-9]\d{9})(?!\d)")
 

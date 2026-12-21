@@ -326,7 +326,7 @@ class LLM:
     def online(self):
         return self.local or self.client is not None
 
-    def _ask(self, prompt: str, as_json: bool = False) -> str:
+    def _ask(self, prompt: str, as_json: bool = False, timeout: float | None = None) -> str:
         """One prompt, one answer. Returns "" if the local model can't be reached."""
         if not self.local:
             r = self.client.messages.create(model=self.model, max_tokens=300,
@@ -337,7 +337,8 @@ class LLM:
         if as_json:
             body["format"] = "json"
         try:
-            r = httpx.post(f"{self.url}/api/chat", json=body, timeout=float(os.environ.get("OLLAMA_TIMEOUT", 20)))
+            r = httpx.post(f"{self.url}/api/chat", json=body, 
+                           timeout=timeout or float(os.environ.get("OLLAMA_TIMEOUT", 20)))
             r.raise_for_status()
             return r.json()["message"]["content"]
         except (httpx.HTTPError, KeyError, ValueError) as e:
@@ -357,8 +358,9 @@ class LLM:
                   "Keep every number, name, date and place exactly as given. Polite, short, no new promises.\n\n" + text)
         return self._ask(prompt).strip() or text
 
-    def understand(self, text: str, kind: str) -> dict:
-        """Structured extraction from a free message. kind = 'load' | 'truck' | 'reply'."""
+    def understand(self, text: str, kind: str, timeout: float | None = None) -> dict:
+        """Structured extraction from a free message. kind = 'load' | 'truck' | 'reply'.
+        timeout: seconds to wait for a local model (phone calls can't wait the default 20)."""
         if not self.online:
             return {}
         schema = {
@@ -370,7 +372,7 @@ class LLM:
         if kind == "reply":
             prompt = _REPLY_GUIDE + prompt
         try:
-            out = json.loads(re.search(r"\{.*\}", self._ask(prompt, as_json=True), re.S).group(0))
+            out = json.loads(re.search(r"\{.*\}", self._ask(prompt, as_json=True, timeout=timeout), re.S).group(0))
         except Exception:
             return {}
         if kind != "reply":

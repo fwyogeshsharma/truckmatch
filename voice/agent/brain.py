@@ -36,6 +36,7 @@ class TruckMatchBrain(FrameProcessor):
         self.repeats = 0
         self.not_understood = 0
         self.last_reply = ""                  # the Coordinator's last line: tells which question is open
+        self._warm: asyncio.Task | None = None
         self.call_result = None               # how the call ended, when it was not a booking / plain no
 
     # ------------------------------------------------------------------ helpers
@@ -106,6 +107,8 @@ class TruckMatchBrain(FrameProcessor):
         if isinstance(frame, StartFrame):
             await self.push_frame(frame, direction)
             self._max = self.create_task(self._max_timer())
+            if self.co.llm.local:                            # load the model while the opening offer plays
+                self._warm = self.create_task(asyncio.to_thread(self.co.llm.understand, "हाँ", "reply", 15))
             self.log.setup(self.co.trace)                    # ML price band, ceiling, opening offer
             self.co.trace = []
             self.opening = self._drain_mine()
@@ -116,6 +119,8 @@ class TruckMatchBrain(FrameProcessor):
             self._cancel_timer()
             if self._max:
                 self._max.cancel()
+            if self._warm:
+                self._warm.cancel()
             await self.push_frame(frame, direction)
             return
         if isinstance(frame, (OwnerSpeechFrame, BotStartedSpeakingFrame, InterruptionFrame)):
@@ -167,8 +172,10 @@ class TruckMatchBrain(FrameProcessor):
         deal, th = self._thread()
         if intent in ENDS_CALL:                           # busy / wrong number / don't call / wants a person
             self.call_result = {"busy": "call_back_later", "wrong_number": "wrong_number",
-                                "dont_call": "do_not_call", "human": "person_requested"}[intent]
-            await self._say(T["voice"][f"end_{intent}"], f"owner: {intent}")
+                                "dont_call": "do_not_call", "human": "person_requested",
+                                "unreachable": "not_reachable"}[intent]
+            if intent != "unreachable":                   # nobody to say goodbye to: it is a recording
+                await self._say(T["voice"][f"end_{intent}"], f"owner: {intent}")
             await self._hang_up(self.call_result)
             return
         if intent == "stop":
@@ -219,6 +226,21 @@ class TruckMatchBrain(FrameProcessor):
             await self._say(T["voice"]["nu_give_up"], "not understood 3: a person will call")
             await self._hang_up("not understood 3 times")
 
+    async def _ask_model(self, text: str) -> dict:
+        """The model's reading of a reply the rules don't understand; {} if it is off, slow or unsure.
+        Runs beside the call (audio goes on) and never waits longer than cfg.LLM_WAIT_SECS."""
+        if not self.co.llm.online:
+            return {}
+        t = time.perf_counter()
+        try:
+            r = await asyncio.wait_for(asyncio.to_thread(self.co.llm.understand, text, "reply", cfg.LLM_WAIT_SECS),
+                                       cfg.LLM_WAIT_SECS)
+        except Exception as e:                               # too slow or failed: the usual fallback line
+            logger.warning(f"model gave no answer ({type(e).__name__}): using the fallback line")
+            r = {}
+        logger.info(f"MODEL ({time.perf_counter() - t:.1f} s): {r.get('decision', 'no answer')}")
+        return r
+
     async def _on_owner(self, text: str):
         logger.info(f"OWNER: {text}")
         if self.ending:
@@ -231,11 +253,23 @@ class TruckMatchBrain(FrameProcessor):
         # has its own rule: ask "पक्का?" once more, then restate the offer.)
         lost = intent is None and (decision == "empty" or (decision == "unclear" and th is not None
                                                            and th.pending is None))
+        reading = {}                                     # {} = the Coordinator must not ask the model itself
+        if lost and decision == "unclear" and th is not None:
+            reading = await self._ask_model(text)
+            # A yes only leads to "₹X पक्का?" (the rules must hear the real yes); a counter to "the rate is fixed".
+            # A no is not trusted to end the call: ask "हाँ या नहीं" instead.
+            lost = reading.get("decision") not in ("accept", "counter")
         if intent or lost:
             step = {"step": "call_intent", "intent": intent or "not_understood", "open_question": self._open_q(),
                     "counters": {"repeats": self.repeats, "not_understood": self.not_understood}}
-            self.log.owner_turn(text, [step], self._state())
+            steps = [step]
+            if reading:
+                steps.append({"step": "understood", "by": "LLM", "decision": reading.get("decision"),
+                              "amount": reading.get("amount_inr"), "raw": reading})
+            self.log.owner_turn(text, steps, self._state())
             if lost:
+                if reading.get("decision") == "reject":
+                    self.not_understood = max(self.not_understood, 1)     # straight to the yes/no question
                 await self._not_understood()
             else:
                 if intent != "repeat":
@@ -243,9 +277,10 @@ class TruckMatchBrain(FrameProcessor):
                 self.not_understood = 0
                 await self._answer(intent)
             return
-        self.repeats = self.not_understood = 0           # a normal reply (yes / no / price): understood
+        if not reading:
+            self.repeats = self.not_understood = 0       # a normal reply (yes / no / price): understood
         self.co.trace = []
-        self.co.carrier_reply(self.truck_id, text)
+        self.co.carrier_reply(self.truck_id, text, reading=reading)
         replies = self._drain_mine()
         self.log.owner_turn(text, self.co.trace, self._state())
         self.co.trace = []

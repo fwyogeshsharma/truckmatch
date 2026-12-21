@@ -47,6 +47,7 @@ VAD_START_SECS = 0.2            # speech must last this long to start a turn (Pi
 MIN_INTERRUPTION_SECS = 0.8
 SILENCE_REPROMPT_SECS = 7.0     # owner silent this long after the agent spoke: "हैलो, क्या आप सुन पा रहे हैं?"
 SILENCE_REPROMPTS = 1           # after this many, say goodbye and end the call
+LLM_WAIT_SECS = 3.0             # reply the rules don't understand: wait this long for the local model, then fall back
 MAX_CALL_SECS = 300             # hard stop for one call
 EARS_URL = "http://127.0.0.1:8701"
 MOUTH_URL = "http://127.0.0.1:8702"

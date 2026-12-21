@@ -217,7 +217,9 @@ class Coordinator:
         if opened == 0 and not any(t.state == "open" for t in deal.threads.values()):
             self._exhausted(deal)
 
-    def carrier_reply(self, truck_id: str, text: str):
+    def carrier_reply(self, truck_id: str, text: str, reading: dict | None = None):
+        """reading: the model's reading of an unclear reply, when the caller already has it (phone calls ask the
+        model themselves, with a time limit). Then the model is not asked here."""
         load_id = self.truck_busy.get(truck_id)
         if not load_id:
             return
@@ -228,8 +230,10 @@ class Coordinator:
         deal.log.append({"dir": "in", "role": "carrier", "ref": truck_id, "text": text})
         decision, ask = classify_reply(text)
         self._trace("understood", by="rules (classify_reply)", text=text, decision=decision, amount=ask)
-        if decision == "unclear" and self.llm.online:
-            j = self.llm.understand(text, "reply")
+        if decision == "unclear" and reading is None and self.llm.online:
+            reading = self.llm.understand(text, "reply")
+        if decision == "unclear" and reading:
+            j = reading
             decision, ask = j.get("decision", "unclear"), j.get("amount_inr")
             self._trace("understood", by="LLM", decision=decision, amount=ask, raw=j)
             if self.llm.local and th.pending is not None and decision == "accept":
@@ -237,7 +241,7 @@ class Coordinator:
                             effect="treated as unclear")
                 decision, ask = "unclear", None
         elif decision == "unclear":
-            self._trace("llm_skipped", why="LLM not configured (offline)")
+            self._trace("llm_skipped", why="LLM not configured (offline)" if not self.llm.online else "model not used for this reply")
         self._trace("state_before", offer=th.offer, round=th.round, pending=th.pending, last_ask=th.last_ask,
                     ceiling=deal.ceiling, asked_rate=th.asked_rate)
         if th.pending is not None:                       # we asked "₹X pakka?": only a clear yes books

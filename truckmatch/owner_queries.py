@@ -60,11 +60,11 @@ OTHER_DETAIL = ["halting", "detention", "toll", "hamali", "bilty", "bilti", "par
                 "unloading", "हॉल्टिंग", "हाल्टिंग", "डिटेंशन", "टोल", "हमाली", "बिल्टी", "पार्टी कौन", "कांटा",
                 "डीजल", "अनलोडिंग"]
 # "टर्न", "टंड", "ड्रग": how the ears wrote "टन" and "ट्रक" on call 20261219-14:29 ("और कितने टर्न ड्रग चाहिए").
-TONNE = ["ton", "tonne", "tan", "टन", "टर्न", "टंड", "टन्न"]
+TONNE = ["ton", "tonne", "tan", "टन", "टर्न", "टंड", "टन्न", "कितने टाइम ट्रक", "कितने टाइम का ट्रक"]
 VEHICLE = ["truck", "trak", "gaadi", "gadi", "ट्रक", "गाडी", "गाड़ी", "ड्रग", "ट्रग", "टरक"]
 WEIGHT = ["ton", "tonne", "wajan", "vajan", "wazan", "kitna maal", "kitna mal", "overload",
           "टन", "टर्न", "टंड", "वजन", "कितना माल", "ओवरलोड"]
-MATERIAL = ["maal kya", "mal kya", "kya maal", "kya mal", "kya load", "material", "kya saman", "saman kya",
+MATERIAL = ["kaun sa maal", "konsa maal", "कौन सा माल", "कौनसा माल", "maal kya", "mal kya", "kya maal", "kya mal", "kya load", "material", "kya saman", "saman kya",
             "माल क्या", "क्या माल", "क्या लोड", "मटेरियल", "क्या सामान", "सामान क्या"]
 DATE = ["kab", "kis din", "kaun se din", "tarikh", "tareekh", "date",
         "कब", "किस दिन", "कौन से दिन", "तारीख", "डेट"]
@@ -73,13 +73,17 @@ ROUTE = ["kidhar", "kahan se", "kaha se", "kahan ka", "kaha ka", "kahan jana", "
          "किधर", "कहाँ से", "कहां से", "कहाँ का", "कहां का", "कहाँ जाना", "कहां जाना", "कहाँ तक", "कहां तक",
          "कहाँ के लिए", "कहां के लिए", "कहाँ की", "कहां की", "कहा की", "कहा का", "कहा से", "कहाँ के", "कहां के", "लोडिंग कहाँ", "लोडिंग कहां", "खाली कहाँ", "खाली कहां", "रूट"]
 RATE = ["bhada", "bhara", "bhaada", "rate", "kiraya", "kitna doge", "kitne doge", "kitna milega", "kitne ka",
-        "kitna paisa", "paisa kitna", "kitne mein",
+        "kitna paisa", "paisa kitna", "kitne mein", "price", "प्राइस", "प्राइज", "कितने पैसे",
         "भाडा", "रेट", "किराया", "कितना दोगे", "कितने दोगे", "कितना मिलेगा", "कितने का", "कितना पैसा",
         "पैसा कितना", "कितने में"]
 MORE = ["aur batao", "aur bataiye", "aage bolo", "aage batao", "pura batao", "poora batao", "pehle batao",
         "pahle batao", "detail", "jankari",
         "और बताओ", "और बताइए", "आगे बोलो", "आगे बताओ", "पूरा बताओ", "पहले बताओ", "डिटेल", "जानकारी"]
 WHO_WEAK = ["kaun", "kon", "कौन"]
+# "कौन सा / सी" = "which one", never "who". Call 20261221-f38b07: "ट्रक कौन सा चाहिए" got the "who is calling" answer.
+WHICH = ["kaun sa", "kaunsa", "kon sa", "konsa", "kaun si", "kaunsi", "konsi",
+         "कौन सा", "कौनसा", "कौन सी", "कौनसी", "कौन से", "कौनसे"]
+WHICH_WANTED = [f"{w} {c}" for w in WHICH for c in ("chahiye", "chaiye", "चाहिए", "चाहिये")]
 
 # A question word: with one of these a "हाँ ... कितना टन है" is a question, not a yes.
 QWORD = ["kya", "kitna", "kitne", "kitni", "kab", "kahan", "kaha", "kidhar", "kaun", "kaise", "kaisi",
@@ -90,7 +94,11 @@ QUESTIONS = [("number_source", NUMBER_SOURCE), ("truck", TRUCK), ("who", WHO), (
              ("payment", PAYMENT), ("commission", COMMISSION), ("other_detail", OTHER_DETAIL), ("weight", WEIGHT),
              ("material", MATERIAL), ("date", DATE), ("route", ROUTE), ("rate", RATE), ("more", MORE),
              ("who", WHO_WEAK)]
-ENDS_CALL = {"dont_call", "wrong_number", "human", "busy"}
+# The phone company's recording, not the owner. Call 20261221-19c584: "कृपया कुछ समय पश्चात प्रयास करे ... नंबर यू हेव डाल"
+UNREACHABLE = ["samay pashchat", "pashchat prayas", "number you have", "number you are", "not reachable", "subscriber",
+               "समय पश्चात", "समय पश्चात्", "पश्चात प्रयास", "पुनः प्रयास", "नंबर यू", "नॉट रीचेबल", "सब्सक्राइबर",
+               "कवरेज क्षेत्र", "नंबर पर आप कॉल", "आपके द्वारा डायल", "डायल किया गया"]
+ENDS_CALL = {"dont_call", "wrong_number", "human", "busy", "unreachable"}
 
 
 def _hit(low: str, raw: str, words: list[str]) -> bool:
@@ -107,6 +115,8 @@ def call_intent(text: str) -> str | None:
     low, raw = normalize(text).strip(), text.lower()
     if not low:
         return None
+    if _hit(low, raw, UNREACHABLE):
+        return "unreachable"
     if _hit(low, raw, DONT_CALL):
         return "dont_call"
     if _hit(low, raw, WRONG_NUMBER):
@@ -127,7 +137,12 @@ def call_intent(text: str) -> str | None:
         # "कितने टन का ट्रक चाहिए": the size of the TRUCK, not the weight of the load (call 20261219, 14:30)
         if _hit(low, raw, TONNE) and _hit(low, raw, VEHICLE):
             return "truck_size"
+        which = _hit(low, raw, WHICH)
+        if which and (_hit(low, raw, VEHICLE) or _hit(low, raw, WHICH_WANTED)):
+            return "truck"                                # "ट्रक कौन सा चाहिए", "कौन सा चाहिए"
         for name, words in QUESTIONS:
+            if which and words is WHO_WEAK:
+                continue
             if _hit(low, raw, words):
                 if decision == "reject" and (name == "rate" or is_walkaway(text)):
                     break                                 # "रेट नहीं जमा", "गाड़ी खाली नहीं": a no, not a question
