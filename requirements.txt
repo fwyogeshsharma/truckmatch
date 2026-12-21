@@ -6,6 +6,7 @@ openpyxl>=3.1.5
 python-dateutil>=2.9.0
 fastapi>=0.167.0
 uvicorn>=0.35.0
+python-multipart>=0.0.20   # needed by FastAPI for the /upload endpoint
 websockets>=15.0
 httpx>=0.28.1
 geopy>=2.4

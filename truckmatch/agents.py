@@ -232,6 +232,10 @@ class Coordinator:
             j = self.llm.understand(text, "reply")
             decision, ask = j.get("decision", "unclear"), j.get("amount_inr")
             self._trace("understood", by="LLM", decision=decision, amount=ask, raw=j)
+            if self.llm.local and th.pending is not None and decision == "accept":
+                self._trace("guard", name="local_llm_readback", why="only the rules may confirm a read-back",
+                            effect="treated as unclear")
+                decision, ask = "unclear", None
         elif decision == "unclear":
             self._trace("llm_skipped", why="LLM not configured (offline)")
         self._trace("state_before", offer=th.offer, round=th.round, pending=th.pending, last_ask=th.last_ask,

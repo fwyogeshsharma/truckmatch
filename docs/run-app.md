@@ -74,6 +74,8 @@ cd D:\truckmatch
 | Variable | Used for | If missing |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | Claude reads free text and polishes wording (**never decides the price**) | Rules-only understanding, still works |
+| `TRUCKMATCH_LLM` | `ollama`, `claude` or `off`. `ollama` uses a local model to read replies only (no rewording) | Claude if a key is set, else rules only |
+| `OLLAMA_MODEL` / `OLLAMA_URL` | Which local model, and where Ollama runs | `qwen3.5:4b` at `http://127.0.0.1:11434` |
 | `WA_TOKEN`, `WA_PHONE_ID` | Sending WhatsApp messages | Messages stay in the outbox, nothing is sent |
 | `WA_VERIFY_TOKEN` | WhatsApp webhook check | Defaults to `change-me`; **set a real value before going live** |
 

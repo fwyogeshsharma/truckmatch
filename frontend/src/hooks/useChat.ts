@@ -2,6 +2,10 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import type { ChatMessage, Deal } from "../types";
 import { wsUrl } from "../api";
 
+// crypto.randomUUID() only exists on HTTPS or localhost; other machines open the app over plain http.
+let lastId = 0;
+const newId = () => `${Date.now()}-${++lastId}`;
+
 export function useChat(token: string) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [deals, setDeals] = useState<Deal[]>([]);
@@ -35,7 +39,7 @@ export function useChat(token: string) {
         setMessages((prev) => [
           ...prev,
           {
-            id: crypto.randomUUID(),
+            id: newId(),
             direction: "in",
             role: data.role,
             ref: data.ref,
@@ -50,7 +54,7 @@ export function useChat(token: string) {
         setMessages((prev) => [
           ...prev,
           {
-            id: crypto.randomUUID(),
+            id: newId(),
             direction: "in",
             role: "system",
             ref: "",
@@ -65,7 +69,7 @@ export function useChat(token: string) {
           setMessages((prev) => [
             ...prev,
             {
-              id: crypto.randomUUID(),
+              id: newId(),
               direction: "in",
               role: "system",
               ref: "",
@@ -97,7 +101,7 @@ export function useChat(token: string) {
       setMessages((prev) => [
         ...prev,
         {
-          id: crypto.randomUUID(),
+          id: newId(),
           direction: "out",
           role: "user",
           ref: "",

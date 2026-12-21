@@ -9,17 +9,26 @@ Price decisions are never left to the LLM; they come from the pricing model and
 the negotiation policy. This keeps the system auditable and hard to talk into
 a bad deal.
 
-If ANTHROPIC_API_KEY is set and the `anthropic` package is installed, Claude is
-used. Otherwise rule-based parsing and templates are used, so everything runs
-offline for testing.
+TRUCKMATCH_LLM picks the model:
+  * ollama  - a local model served by Ollama (OLLAMA_URL, OLLAMA_MODEL). It only
+              reads replies; messages are sent as the templates, never reworded;
+  * claude  - Claude (needs ANTHROPIC_API_KEY and the `anthropic` package);
+  * off     - rule-based parsing and templates only.
+If it is not set, Claude is used when a key is present, otherwise rules only, so
+everything runs offline for testing. If the model fails, rules and templates are used.
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 
+import httpx
+
 from .hindi import CURRENCY, amounts, ask_amount, normalize, tokens
+
+log = logging.getLogger(__name__)
 
 HINGLISH = ["hai", "nahi", "kya", "kal", "gaadi", "gadi", "chahiye", "bhai", "haan", "ji", "rate kya",
             "kitna", "chalega", "theek", "thik", "khali", "maal", "bolo", "sahab", "hazar", "bhejo"]
@@ -280,11 +289,33 @@ def set_agent_gender(gender: str):
         T["voice"][k] = v
 
 
+_REPLY_GUIDE = """A truck owner in India replied to a freight price offer (Hindi, Hinglish or English).
+decision is one of:
+  accept  - clearly agrees to the offered price
+  counter - asks for a different price, with or without a figure
+  reject  - will not take the load (truck busy, not available, not interested)
+  unclear - asks a question, postpones, or you are not sure
+amount_inr is the price the owner asks for, in rupees ("58" or "58 hazar" = 58000), else null.
+Examples:
+  "haan chalega" -> {"decision": "accept", "amount_inr": null}
+  "58 lagega bhai" -> {"decision": "counter", "amount_inr": 58000}
+  "मेरी गाड़ी फ्री नहीं है" -> {"decision": "reject", "amount_inr": null}
+  "kal phone karta hoon" -> {"decision": "unclear", "amount_inr": null}
+"""
+
+
 class LLM:
     def __init__(self, model: str = "claude-sonnet-5-5"):
         self.client = None
         self.model = model
-        if os.environ.get("ANTHROPIC_API_KEY"):
+        provider = os.environ.get("TRUCKMATCH_LLM", "").strip().lower()
+        if provider not in ("", "ollama", "claude", "off"):
+            raise ValueError(f"TRUCKMATCH_LLM must be ollama, claude or off, not {provider!r}")
+        self.local = provider == "ollama"
+        if self.local:
+            self.model = os.environ.get("OLLAMA_MODEL", "qwen3.5:4b")
+            self.url = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+        elif provider != "off" and os.environ.get("ANTHROPIC_API_KEY"):
             try:
                 import anthropic
                 self.client = anthropic.Anthropic()
@@ -293,22 +324,38 @@ class LLM:
 
     @property
     def online(self):
-        return self.client is not None
+        return self.local or self.client is not None
+
+    def _ask(self, prompt: str, as_json: bool = False) -> str:
+        """One prompt, one answer. Returns "" if the local model can't be reached."""
+        if not self.local:
+            r = self.client.messages.create(model=self.model, max_tokens=300,
+                                            messages=[{"role": "user", "content": prompt}])
+            return r.content[0].text
+        body = {"model": self.model, "messages": [{"role": "user", "content": prompt}], "stream": False,
+                "think": False, "keep_alive": "30m", "options": {"temperature": 0, "num_predict": 300}}
+        if as_json:
+            body["format"] = "json"
+        try:
+            r = httpx.post(f"{self.url}/api/chat", json=body, timeout=float(os.environ.get("OLLAMA_TIMEOUT", 20)))
+            r.raise_for_status()
+            return r.json()["message"]["content"]
+        except (httpx.HTTPError, KeyError, ValueError) as e:
+            log.warning("local LLM unavailable, using rules/templates: %s", e)
+            return ""
 
     def speak(self, key: str, lang: str, **facts) -> str:
-        """Fill the template. If Claude is available, let it polish the wording without changing facts."""
+        """Fill the template. If a model is available, let it polish the wording without changing facts."""
         if lang == "voice":                                  # phone call: spoken Hindi, never rewritten by an LLM
             from .hindi import spoken_facts
             return T["voice"][key].format(**spoken_facts(facts))
         text = T.get(lang, T["en"])[key].format(**facts)
-        if not self.online:
+        if self.local or not self.online:    # a small local model adds things ("Hi [Name]"): send the template
             return text
         prompt = (f"Rewrite this WhatsApp message for an Indian {'truck owner' if key.startswith('carrier') else 'factory logistics manager'} "
                   f"in {'Hinglish (Roman script)' if lang == 'hinglish' else 'Hindi (Devanagari)' if lang == 'hi' else 'simple English'}. "
                   "Keep every number, name, date and place exactly as given. Polite, short, no new promises.\n\n" + text)
-        r = self.client.messages.create(model=self.model, max_tokens=300,
-                                        messages=[{"role": "user", "content": prompt}])
-        return r.content[0].text.strip()
+        return self._ask(prompt).strip() or text
 
     def understand(self, text: str, kind: str) -> dict:
         """Structured extraction from a free message. kind = 'load' | 'truck' | 'reply'."""
@@ -319,11 +366,26 @@ class LLM:
             "truck": "vehicle_no, truck_type, capacity_tonnes, current_city, available_date (YYYY-MM-DD), preferred_destinations (list)",
             "reply": "decision (accept|counter|reject|unclear), amount_inr",
         }[kind]
-        r = self.client.messages.create(
-            model=self.model, max_tokens=300,
-            messages=[{"role": "user", "content":
-                       f"Extract JSON with keys: {schema}. Use null when absent. Message:\n{text}\nJSON only."}])
+        prompt = f"Extract JSON with keys: {schema}. Use null when absent. Message:\n{text}\nJSON only."
+        if kind == "reply":
+            prompt = _REPLY_GUIDE + prompt
         try:
-            return json.loads(re.search(r"\{.*\}", r.content[0].text, re.S).group(0))
+            out = json.loads(re.search(r"\{.*\}", self._ask(prompt, as_json=True), re.S).group(0))
         except Exception:
             return {}
+        if kind != "reply":
+            return out
+        out = self._clean_reply(out)
+        if self.local:                  # a small model invents figures: take the amount only from the owner's words
+            out["amount_inr"] = parse_amount(text)
+        return out
+
+    @staticmethod
+    def _clean_reply(out: dict) -> dict:
+        """Only a known decision and a believable rupee figure get through to the negotiation rules."""
+        decision, amount = out.get("decision"), out.get("amount_inr")
+        if decision not in ("accept", "counter", "reject", "unclear"):
+            decision = "unclear"
+        if isinstance(amount, bool) or not isinstance(amount, (int, float)) or not 1000 <= amount <= 10_000_000:
+            amount = None
+        return {"decision": decision, "amount_inr": amount}
