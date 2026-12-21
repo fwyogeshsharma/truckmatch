@@ -1,6 +1,7 @@
 """Chat commands that make the voice laptop phone truck owners.
 
     call <phone number>                  one number
+    call <number>, <number>, <number>    several, one after another
     call all  /  call above              every "Ph:" number in the last truck list sent to you, one by one
     call stop                            drop the numbers not dialled yet
 
@@ -13,7 +14,9 @@ import time
 from datetime import date
 
 IDLE_TTL_SECS = 120             # nobody picking requests up: drop them, never dial later when nobody expects it
-_ONE = re.compile(r"""^\s*call\s+["'“‘]?(\+?[\d\s\-]+?)["'”’]?\s*$""", re.I)
+_ONE = re.compile(r"""^\s*call\s+((?:[\d\s+\-,;/&."'“”‘’]|\band\b|\baur\b)*\d(?:[\s,;."'”’])*)$""", re.I)
+CALL_TTL_SECS = 660             # longest one call can keep the others waiting (dial_watch.WINDOW_SECS and a margin)
+_BETWEEN = re.compile(r"[,;/&\n]|\band\b|\baur\b", re.I)
 _ALL = re.compile(r"""^\s*call\s+["'“‘]?(all|(all\s+)?(of\s+)?(the\s+)?above)"""
                   r"""(\s+(the\s+)?(truck\s+)?(owners?|transporters?|trucks?|numbers?|list))?["'”’]?\s*$""", re.I)
 _STOP = re.compile(r"^\s*(call\s+stop|stop\s+call(s|ing)?)\s*$", re.I)
@@ -27,11 +30,29 @@ def command_of(text: str) -> str | None:
 
 def call_number(text: str) -> str | None:
     """'call 98765 43210' -> '+919876543210'. Only a complete Indian mobile number: never guess or cut digits."""
-    m = _ONE.match(text)
-    if not m:
-        return None
-    d = re.fullmatch(r"(?:\+?91|0)?([6-9]\d{9})", re.sub(r"[\s\-]", "", m.group(1)))
+    good, bad = call_numbers(text)
+    return good[0] if len(good) == 1 and not bad else None
+
+
+def _mobile(part: str) -> str | None:
+    d = re.fullmatch(r"(?:\+?91|0)?([6-9]\d{9})", re.sub(r"[\s\-.\"'“”‘’]", "", part))
     return "+91" + d.group(1) if d else None
+
+
+def call_numbers(text: str) -> tuple[list[str], list[str]]:
+    """'call 9876543210, 91234 56780' -> (complete numbers in the order typed, each once; parts that are not one)."""
+    m = _ONE.match(text)
+    good, bad = [], []
+    for part in _BETWEEN.split(m.group(1)) if m else []:
+        if not re.search(r"\d", part):
+            continue                                 # "a, , b" or a comma at the end
+        whole = _mobile(part)
+        words = [whole] if whole else [_mobile(w) for w in part.split()]     # also "9876543210 9123456780"
+        if all(words):
+            good += [n for n in words if n not in good]
+        else:
+            bad.append(part.strip())
+    return good, bad
 
 
 def listed_trucks(message: str) -> list[dict]:
@@ -68,19 +89,39 @@ def build_deal(load: dict, number: str, name: str = "", truck_no: str = ""):
 
 
 class CallQueue:
-    """The numbers still to be dialled, in order. A new command replaces the old list."""
+    """The numbers still to be dialled, in order. A new command adds to the end of the list."""
 
     def __init__(self):
         self._items: list[dict] = []
         self._touched = 0.0
-        self.requester = ""             # who typed the command: gets the results
+        self._out: dict | None = None   # handed to the laptop, result not in yet
+        self.requester = ""             # who asked for the call that is on: gets its result
 
-    def put(self, items: list[dict], requester: str = ""):
-        self._items, self.requester = list(items), requester
-        self.touch()
-
-    def touch(self):
+    def put(self, items: list[dict], requester: str = "") -> int:
+        """Adds the numbers that are not waiting already. Returns how many calls are waiting now."""
+        # While a call is on nobody takes numbers, so waiting ones are not old: a call can last minutes.
+        if time.monotonic() - self._touched > (CALL_TTL_SECS if self._out else IDLE_TTL_SECS):
+            self.clear()
+        for i in items:
+            i = {**i, "requester": requester}
+            if not any(self._key(i) == self._key(w) for w in self._items):
+                self._items.append(i)
         self._touched = time.monotonic()
+        return len(self._items)
+
+    @staticmethod
+    def _key(i: dict) -> tuple:
+        return i["number"], (i.get("load") or {}).get("load_id"), i.get("requester")
+
+    def finished(self, booked: bool = False) -> int:
+        """The call is over: the next number is wanted now. Booked: one load needs one truck, so the numbers waiting
+        for the same load are dropped (not those for other loads). Returns how many were dropped."""
+        out, self._out, self._touched = self._out, None, time.monotonic()
+        if not (booked and out):
+            return 0
+        keep = [i for i in self._items if self._key(i)[1:] != self._key(out)[1:]]
+        n, self._items = len(self._items) - len(keep), keep
+        return n
 
     def clear(self) -> int:
         n, self._items = len(self._items), []
@@ -94,5 +135,6 @@ class CallQueue:
             self.clear()
         if not self._items:
             return None
-        self.touch()
-        return self._items.pop(0)
+        self._touched, self._out = time.monotonic(), self._items.pop(0)
+        self.requester = self._out["requester"]
+        return {k: v for k, v in self._out.items() if k != "requester"}

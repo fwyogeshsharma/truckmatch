@@ -38,7 +38,7 @@ from .llm import detect_language
 from .matcher import Matcher
 from .ratings import add_rating, get_average, get_ratings
 from .users import register as reg_user, authenticate, trial_status
-from .calls import CallQueue, call_number, command_of, listed_trucks
+from .calls import CallQueue, call_numbers, command_of, listed_trucks
 from .ws import ConnectionManager
 
 log = logging.getLogger("truckmatch")
@@ -218,12 +218,14 @@ async def _request_call(phone: str, text: str, command: str) -> dict:
     mine = [d for d in co.deals.values() if d.load.phone == phone]
     load = mine[-1].load.to_dict() if mine else None
     if command == "one":
-        number = call_number(text)
-        if not number:
+        numbers, bad = call_numbers(text)
+        if bad:
+            await _tell(phone, "Not a complete mobile number, skipped: " + ", ".join(bad))
+        if not numbers:
             await _tell(phone, "That is not a complete mobile number, so no call was requested. "
-                               "Example: call 9876543210")
+                               "Example: call 9876543210  or  call 9876543210, 9123456780")
             return done
-        trucks = [{"number": number, "name": "", "truck_no": ""}]
+        trucks = [{"number": n, "name": "", "truck_no": ""} for n in numbers]
     else:
         trucks, load = [], None
         for d in reversed(mine):                    # the newest truck list sent to this person, and its load
@@ -234,11 +236,11 @@ async def _request_call(phone: str, text: str, command: str) -> dict:
             await _tell(phone, "I have not sent you a list of trucks with phone numbers yet, so there is "
                                "nobody to call.")
             return done
-    call_queue.put([{**t, "load": load} for t in trucks], requester=phone)
+    waiting = call_queue.put([{**t, "load": load} for t in trucks], requester=phone)
     what = (f"{load['origin'].title()} → {load['destination'].title()}, {load['weight_tonnes']} t" if load
             else "the demo Pune → Chennai load (you have not posted a load)")
     await _tell(phone, f"{len(trucks)} call(s) saved for {what}: " + ", ".join(t["number"] for t in trucks)
-                + ". Type call stop to cancel.")
+                + f". {waiting} waiting, called one by one. Type call stop to cancel.")
     return done
 
 
@@ -257,9 +259,8 @@ class CallResult(BaseModel):
 
 @app.post("/call/result")
 async def call_result(r: CallResult):
-    call_queue.touch()                              # the next number is wanted now
+    dropped = call_queue.finished(r.booked)
     if r.booked:
-        dropped = call_queue.clear()                # one load, one truck: stop calling once it is taken
         text = f"{r.number} accepted at ₹{r.price or 0:,.0f}. {dropped} remaining call(s) cancelled."
     else:
         text = f"{r.number}: {r.result}. {len(call_queue)} call(s) left."

@@ -21,6 +21,9 @@ class FakeLLM:
         time.sleep(self.delay)
         return {"decision": self.decision, "amount_inr": None}
 
+    def match_question(self, text):
+        return None                                  # not a question it knows
+
 
 def _call(lines, decision="accept", delay=0.0):
     co, tid = demo_deal("+919800000002")

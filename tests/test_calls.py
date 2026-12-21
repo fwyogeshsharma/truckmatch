@@ -12,6 +12,34 @@ def test_only_a_complete_mobile_number_is_accepted():
         assert call_number(text) is None
 
 
+def test_several_numbers():
+    a, b, c = "+919876543210", "+919123456780", "+919988776655"
+    for text in ("call 9876543210, 9123456780, 9988776655", "call 98765 43210,+91 91234-56780 , 09988776655,",
+                 "Call 9876543210 and 9123456780 aur 9988776655", "call 9876543210 9123456780 9988776655",
+                 "call 9876543210\n9123456780\n9988776655", "call 9876543210, 9876543210, 9123456780, 9988776655"):
+        assert command_of(text) == "one" and calls.call_numbers(text) == ([a, b, c], []), text
+    assert calls.call_numbers("call 9876543210, 98765, 9123456780") == ([a, b], ["98765"])     # never guess digits
+    assert calls.call_numbers("call 9876543210 98765") == ([], ["9876543210 98765"])
+    for text in ("call 9876543210 tomorrow", "call and", "call Ramesh, 9876543210"):
+        assert command_of(text) is None
+
+
+def test_several_numbers_are_queued_in_order(monkeypatch):
+    import asyncio
+
+    from truckmatch import api
+    said = []
+
+    async def tell(phone, text):
+        said.append(text)
+    monkeypatch.setattr(api, "_tell", tell)
+    monkeypatch.setattr(api, "call_queue", CallQueue())
+    asyncio.run(api._request_call("+919000000002", "call 9876543210, 123, 9123456780", "one"))
+    assert "123" in said[0] and "2 call(s)" in said[1]
+    assert [api.call_queue.take()["number"] for _ in range(2)] == ["+919876543210", "+919123456780"]
+    assert api.call_queue.take() is None
+
+
 def test_commands():
     for text in ("call all", "Call all transporter", "call all trucks", "call 'all'", "call above", "Call the above",
                  "call all above", "call above owners", "call all truck owners"):
@@ -66,3 +94,34 @@ def test_phone_company_recording_is_not_an_owner():
         assert call_intent(text) == "unreachable"
     for text in ("कुछ समय बाद बताता हूँ", "नंबर कहाँ से मिला", "हाँ चलेगा"):
         assert call_intent(text) != "unreachable"
+
+
+def test_numbers_typed_one_after_another_all_wait_their_turn(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(calls.time, "monotonic", lambda: now[0])
+    q, load = CallQueue(), {"load_id": "L1"}
+    q.put([{"number": "1", "load": load}], "me")
+    assert q.take() == {"number": "1", "load": load}
+    now[0] += 60
+    assert q.put([{"number": "2", "load": load}], "me") == 1
+    now[0] += 200                                               # the first call is a long one
+    assert q.put([{"number": "3", "load": load}, {"number": "2", "load": load}], "me") == 2
+    q.finished()
+    assert q.take()["number"] == "2"
+    q.finished()
+    assert q.take()["number"] == "3" and q.take() is None
+
+
+def test_booking_drops_only_the_numbers_for_that_load():
+    q = CallQueue()
+    q.put([{"number": n, "load": {"load_id": "L1"}} for n in "12"], "me")
+    q.put([{"number": "3", "load": {"load_id": "L2"}}], "me")
+    assert q.take()["number"] == "1"
+    assert q.finished(booked=True) == 1 and q.take()["number"] == "3"
+
+
+def test_old_waiting_numbers_are_not_added_to():
+    q = CallQueue()
+    q.put([{"number": "1"}], "me")
+    q._touched -= calls.IDLE_TTL_SECS + 1                       # nobody picked it up: forgotten
+    assert q.put([{"number": "2"}], "me") == 1 and q.take()["number"] == "2"
