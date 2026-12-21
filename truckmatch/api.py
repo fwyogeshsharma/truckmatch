@@ -38,7 +38,7 @@ from .llm import detect_language
 from .matcher import Matcher
 from .ratings import add_rating, get_average, get_ratings
 from .users import register as reg_user, authenticate, trial_status
-from .calls import CallQueue, call_number, is_call_command
+from .calls import CallQueue, call_number, command_of, listed_trucks
 from .ws import ConnectionManager
 
 log = logging.getLogger("truckmatch")
@@ -164,8 +164,8 @@ def _handle_text(phone: str, text: str, name: str = ""):
 async def _handle_text_ws(phone: str, text: str, name: str = ""):
     """Same as _handle_text but delivers via WebSocket too."""
     phone = parse_phone(phone)
-    if is_call_command(text):                       # app chat only, never from WhatsApp or /message
-        return await _request_call(phone, text)
+    if command_of(text):                            # app chat only, never from WhatsApp or /message
+        return await _request_call(phone, text, command_of(text))
     # Check for feedback first
     fb_result = _handle_feedback(phone, text)
     if fb_result is not None:
@@ -203,24 +203,68 @@ async def _handle_text_ws(phone: str, text: str, name: str = ""):
     return {"understood": True, "sent": sent}
 
 
-# ------------------------------------------------------------------ call <number>
+# ------------------------------------------------------------------ call <number> / call all
 
-async def _request_call(phone: str, text: str) -> dict:
-    number = call_number(text)
-    if number:
-        call_queue.put(number)
-        reply = f"Call request for {number} saved. The voice laptop will open it in Phone Link."
-    else:
-        reply = "That is not a complete mobile number, so no call was requested. Example: call 9876543210"
-    await manager.send_to(phone, {"type": "message", "role": "system", "ref": "", "text": reply,
+async def _tell(phone: str, text: str):
+    await manager.send_to(phone, {"type": "message", "role": "system", "ref": "", "text": text,
                                   "at": datetime.now().isoformat()})
-    return {"understood": True, "sent": []}
+
+
+async def _request_call(phone: str, text: str, command: str) -> dict:
+    done = {"understood": True, "sent": []}
+    if command == "stop":
+        await _tell(phone, f"Stopped: {call_queue.clear()} calls not made. A call already on goes on.")
+        return done
+    mine = [d for d in co.deals.values() if d.load.phone == phone]
+    load = mine[-1].load.to_dict() if mine else None
+    if command == "one":
+        number = call_number(text)
+        if not number:
+            await _tell(phone, "That is not a complete mobile number, so no call was requested. "
+                               "Example: call 9876543210")
+            return done
+        trucks = [{"number": number, "name": "", "truck_no": ""}]
+    else:
+        trucks, load = [], None
+        for d in reversed(mine):                    # the newest truck list sent to this person, and its load
+            for e in reversed(d.log):
+                if e.get("role") == "shipper" and e.get("dir") == "out" and not trucks:
+                    trucks, load = listed_trucks(e["text"]), d.load.to_dict()
+        if not trucks:
+            await _tell(phone, "I have not sent you a list of trucks with phone numbers yet, so there is "
+                               "nobody to call.")
+            return done
+    call_queue.put([{**t, "load": load} for t in trucks], requester=phone)
+    what = (f"{load['origin'].title()} → {load['destination'].title()}, {load['weight_tonnes']} t" if load
+            else "the demo Pune → Chennai load (you have not posted a load)")
+    await _tell(phone, f"{len(trucks)} call(s) saved for {what}: " + ", ".join(t["number"] for t in trucks)
+                + ". Type call stop to cancel.")
+    return done
 
 
 @app.get("/call/next")
 def next_call():
     """Polled by voice/agent/dial_watch.py. Hands each request out once."""
-    return {"number": call_queue.take()}
+    return call_queue.take() or {"number": None}
+
+
+class CallResult(BaseModel):
+    number: str
+    result: str
+    booked: bool = False
+    price: float | None = None
+
+
+@app.post("/call/result")
+async def call_result(r: CallResult):
+    call_queue.touch()                              # the next number is wanted now
+    if r.booked:
+        dropped = call_queue.clear()                # one load, one truck: stop calling once it is taken
+        text = f"{r.number} accepted at ₹{r.price or 0:,.0f}. {dropped} remaining call(s) cancelled."
+    else:
+        text = f"{r.number}: {r.result}. {len(call_queue)} call(s) left."
+    await _tell(call_queue.requester, text)
+    return {"ok": True}
 
 
 # ------------------------------------------------------------------ registration

@@ -115,14 +115,14 @@ async def pick_route(a):
     return p, loop, cable, "fallback (speaker loopback + virtual cable)"
 
 
-async def prepare(ears: Ears, mouth: Mouth):
+async def prepare(ears: Ears, mouth: Mouth, deal=None):
     """Warm up both services and make the opening offer now, so the agent answers the owner's "hello" at once."""
     import re
     from voice import call_settings as cfg
     from voice.agent.bot import demo_deal
     t = time.perf_counter()
     await ears.hear(b"\0" * SR, SR)
-    co, _ = demo_deal("+919800000002")
+    co, _ = deal or demo_deal("+919800000002")
     for m in co.outbox:
         for s in re.split(r"(?<=[।?!])\s+", m.text):
             if s.strip():
@@ -246,6 +246,7 @@ async def one_call(a, p, dev_in, dev_out, route: str, ears: Ears, mouth: Mouth, 
         script = [] if a.script == "-" else [x.strip() for x in (a.script or CALL_SCRIPT).split("|") if x.strip()]
         folder = await run_call(chunks(), send, clear, ears, mouth, mode=f"SIM call via Phone Link (Bluetooth), {route}",
                                 script=script, barge_in=not a.no_barge_in,
+                                deal=getattr(a, "deal", None),
                                 meta={"door": "Phone Link loopback + VB-Cable",
                                       "trigger": "auto (call detector)" if live else "manual"})
     finally:

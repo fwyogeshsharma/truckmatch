@@ -6,6 +6,7 @@ openpyxl>=3.1.5
 python-dateutil>=2.9.0
 fastapi>=0.167.0
 uvicorn>=0.35.0
+pywinauto>=0.6.9; sys_platform == "win32"   # presses Call / End call in Phone Link
 python-multipart>=0.0.20   # needed by FastAPI for the /upload endpoint
 websockets>=15.0
 httpx>=0.28.1

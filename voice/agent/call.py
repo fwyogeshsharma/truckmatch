@@ -115,10 +115,10 @@ async def owner_track_report(folder, rec, vad_rows: list[dict], ears):
 
 
 async def run_call(chunks, send, clear, ears, mouth, *, mode: str, script: list[str] | None = None,
-                   barge_in: bool = True, meta: dict | None = None, lead_secs: float = 0.0):
+                   barge_in: bool = True, meta: dict | None = None, lead_secs: float = 0.0, deal=None):
     """Runs one call to the end; returns the folder with trace.md, trace.json, audio/ and call.wav."""
     call_id = f"{date.today():%Y%m%d}-{uuid.uuid4().hex[:6]}"
-    co, truck_id = demo_deal("+919800000002")
+    co, truck_id = deal or demo_deal("+919800000002")        # deal: (Coordinator, truck_id) of a real load
     script = script or []
     prompter_lines = script
     script = [x.split("~")[0].strip() for x in script]
