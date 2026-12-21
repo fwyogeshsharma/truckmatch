@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime
 import os
 import shutil
 import tempfile
@@ -37,6 +38,7 @@ from .llm import detect_language
 from .matcher import Matcher
 from .ratings import add_rating, get_average, get_ratings
 from .users import register as reg_user, authenticate, trial_status
+from .calls import CallQueue, call_number, is_call_command
 from .ws import ConnectionManager
 
 log = logging.getLogger("truckmatch")
@@ -53,6 +55,7 @@ app.add_middleware(
 
 co = Coordinator(Matcher(*_load_models()))
 manager = ConnectionManager()
+call_queue = CallQueue()
 
 
 # ------------------------------------------------------------------ delivery
@@ -161,6 +164,8 @@ def _handle_text(phone: str, text: str, name: str = ""):
 async def _handle_text_ws(phone: str, text: str, name: str = ""):
     """Same as _handle_text but delivers via WebSocket too."""
     phone = parse_phone(phone)
+    if is_call_command(text):                       # app chat only, never from WhatsApp or /message
+        return await _request_call(phone, text)
     # Check for feedback first
     fb_result = _handle_feedback(phone, text)
     if fb_result is not None:
@@ -196,6 +201,26 @@ async def _handle_text_ws(phone: str, text: str, name: str = ""):
                 "or 'Gaadi khali 32ft at Bhiwandi'"]}
     sent = await _deliver_and_push()
     return {"understood": True, "sent": sent}
+
+
+# ------------------------------------------------------------------ call <number>
+
+async def _request_call(phone: str, text: str) -> dict:
+    number = call_number(text)
+    if number:
+        call_queue.put(number)
+        reply = f"Call request for {number} saved. The voice laptop will open it in Phone Link."
+    else:
+        reply = "That is not a complete mobile number, so no call was requested. Example: call 9876543210"
+    await manager.send_to(phone, {"type": "message", "role": "system", "ref": "", "text": reply,
+                                  "at": datetime.now().isoformat()})
+    return {"understood": True, "sent": []}
+
+
+@app.get("/call/next")
+def next_call():
+    """Polled by voice/agent/dial_watch.py. Hands each request out once."""
+    return {"number": call_queue.take()}
 
 
 # ------------------------------------------------------------------ registration
