@@ -50,7 +50,7 @@ def parse_amount(text: str) -> float | None:
 YES = ["ok", "okay", "okk", "yes", "haan", "han", "ha", "haanji", "ji haan", "done", "chalega", "chalegi",
        "theek", "thik", "confirm", "agreed", "deal", "accept", "pakka", "sure", "fine", "sahi hai",
        "book kar do", "book karo", "👍",
-       "हां", "हा", "हांजी", "जी हां", "ठीक", "चलेगा", "चलेगी", "ओके", "ओक", "पक्का", "डन", "कन्फर्म",
+       "हां", "हा", "हांजी", "जी हां", "ठीक", "चलेगा", "चलेगी", "ओके", "ओक", "पक्का", "डन", "कन्फर्म", "कंफर्म", "कनफर्म", "कन्फरम",
        "बुक कर दो", "बुक करो", "सही है", "यस"]
 NO = ["no", "nahi", "nahin", "nai", "na", "mat", "nako", "rehne do", "rahne do", "busy", "cancel", "reject",
       "not", "not available", "nope", "dusri gaadi", "doosri gaadi", "dusri gadi", "dusra load", "doosra load",
@@ -219,35 +219,39 @@ T["hi"] = T["hinglish"]   # Devanagari templates can be added; Hinglish is the W
 # Short sentences: a phone line is harder to follow than a chat. Further details: our agent calls the owner back.
 T["voice"] = dict(T["hinglish"], **{
     "carrier_offer": "नमस्ते जी, मैं तेज़ सेतु से बोल रही हूँ। {origin} से {dest} का लोड है, {weight} टन, "
-                     "{date} को लोडिंग। भाड़ा {price}। चलेगा?",
-    "carrier_counter": "इस ट्रिप के लिए हम {price} दे सकते हैं। ये आज के मार्केट रेट के आस-पास है। चलेगा?",
+                     "{date} को लोडिंग। भाड़ा {price}। कन्फ़र्म कीजिए।",
+    "carrier_counter": "इस ट्रिप के लिए हम {price} दे सकते हैं। ये आज के मार्केट रेट के आस-पास है। कन्फ़र्म कीजिए।",
     "carrier_final": "{price} फ़ाइनल है, पार्टी ने अप्रूव किया है। पक्का करें?",
     "carrier_readback": "एक बार कन्फ़र्म कर दीजिए। {price}, पक्का? हाँ या नहीं बोलिए।",
     "carrier_confirmed": "बुकिंग पक्की हो गई। {origin} से {dest}, {price}। {date} को लोडिंग है। "
                          "आगे की जानकारी के लिए हमारा एजेंट आपको कॉल करेगा। धन्यवाद।",
     "carrier_closed": "ठीक है, मैं आपको दूसरे किसी लोड के लिए संपर्क करूँगी। धन्यवाद।",
     # The price is fixed on calls: said when the owner asks for more (first time, then one last time).
-    "carrier_fixed": "इस रूट का रेट {price} फ़िक्स है, इससे ज़्यादा नहीं हो पाएगा। चलेगा?",
+    "carrier_fixed": "इस रूट का रेट {price} फ़िक्स है, इससे ज़्यादा नहीं हो पाएगा। कन्फ़र्म कीजिए।",
     "carrier_fixed_last": "जी, {price} ही फ़ाइनल रेट है। हाँ या नहीं बोलिए।",
-    "carrier_ask_rate": "ठीक है। आप फिर अपना प्राइस या रेट बता दीजिए, कितने में चलेगा?",
+    "carrier_ask_rate": "ठीक है। आप फिर अपना प्राइस या रेट बता दीजिए और कन्फ़र्म कीजिए।",
     "carrier_lost": "माफ़ कीजिए, ये लोड अभी बुक हो गया। अगला लोड आपके रूट पर बताएंगे।",
     # Call-only lines (said by the voice agent itself, not by the Coordinator)
     "voice_didnt_catch": "माफ़ कीजिए, ठीक से सुनाई नहीं दिया। एक बार फिर बोलिए?",
     "voice_repeat_short": "जी, हमारे पास {origin} से {dest} का लोड है। भाड़ा {price}। {open_q}",
     "voice_go_on": "जी, बोलिए।",
     # The question that is open right now: every answer below ends with it (docs/owner-query-findings.md).
-    "open_offer": "चलेगा?",
+    "open_offer": "कन्फ़र्म कीजिए।",
     "open_final": "पक्का करें?",
     "open_yes_no": "हाँ या नहीं बोलिए।",
     "open_rate": "आपका रेट क्या है?",
-    "open_readback": "{price} में चलेगा? हाँ या नहीं बोलिए।",
+    "open_readback": "{price} में कन्फ़र्म कीजिए। हाँ या नहीं बोलिए।",
     # Owner's questions about the load: one short fact from the load record, then the open question.
     "q_route": "{origin} से माल उठाना है और {dest} पहुँचाना है। {weight} टन माल है, {truck} गाड़ी चाहिए, {date} को लोडिंग। {open_q}",
     # Weight also names the truck: the ears often catch only "कितने टन" of "कितने टन का ट्रक चाहिए".
     "q_weight": "{weight} टन माल है, {truck} गाड़ी चाहिए। {open_q}",
     "q_truck_size": "{weight} टन माल है, तो {weight} टन या उससे बड़ी {truck} गाड़ी चाहिए। {open_q}",
     "q_truck": "{truck} गाड़ी चाहिए। {open_q}",
-    "q_material": "माल {material} है। {open_q}",
+    "q_material": "{material} का माल है, {weight} टन। {open_q}",
+    "q_material_unknown": "{weight} टन माल है। माल क्या है, ये हमारा एजेंट कॉल करके बताएगा। {open_q}",
+    "q_load": "{material} का लोड है, {weight} टन। {origin} से {dest} ले जाना है। {open_q}",
+    "q_load_unknown": "{weight} टन का लोड है, {origin} से {dest} ले जाना है। "
+                      "माल क्या है, ये हमारा एजेंट कॉल करके बताएगा। {open_q}",
     "q_date": "{date} को लोडिंग है। {open_q}",
     "q_rate": "भाड़ा {price} है। {open_q}",
     "q_payment_advance": "अस्सी परसेंट एडवांस, बाकी माल पहुँचने पर। {open_q}",
@@ -265,7 +269,7 @@ T["voice"] = dict(T["hinglish"], **{
     "end_dont_call": "ठीक है जी, अब कॉल नहीं करेंगे। धन्यवाद।",
     "end_human": "ठीक है जी, हमारा एजेंट आपको कॉल करेगा। धन्यवाद।",
     # Fallback steps when the reply was not understood (no apology, a narrower question each time).
-    "nu_choice": "{price} में चलेगा? हाँ या नहीं बोलिए।",
+    "nu_choice": "{price} में कन्फ़र्म कीजिए। हाँ या नहीं बोलिए।",
     "nu_give_up": "ठीक है जी, हमारा एजेंट आपको कॉल करके पूरी बात बताएगा। धन्यवाद।",
     "repeat_give_up": "लगता है आवाज़ साफ़ नहीं आ रही। मैं थोड़ी देर में फिर कॉल करती हूँ। धन्यवाद।",
     "voice_are_you_there": "हैलो, क्या आप मुझे सुन पा रहे हैं?",

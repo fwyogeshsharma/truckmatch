@@ -8,14 +8,16 @@ CASES = {
     "stop": ["रुक जा", "रुको", "ek minute"],
     # questions about the load: answered from the load record
     "more": ["और बताओ", "पहले बताओ", "पूरा बताओ", "aur batao"],
-    "route": ["कहाँ की गाड़ी है", "कहा का लोड है", "किधर का लोड है", "कहाँ से कहाँ", "कहाँ से", "kidhar ka load hai", "लोडिंग कहाँ से है"],
-    "weight": ["कितने टंड", "कितना टन है", "कितना टन चाहिए", "kitna ton", "वज़न कितना है", "हाँ कितना टन है"],
+    "route": ["कहाँ की गाड़ी है", "कहा का लोड है", "किधर का लोड है", "कहाँ से कहाँ", "कहाँ से", "kidhar ka load hai", "लोडिंग कहाँ से है", "कहाँ का लोड है क्या लोड है"],
+    "weight": ["कितने टंड", "कितना टन है", "कितना टन चाहिए", "kitna ton", "वज़न कितना है", "हाँ कितना टन है",
+               "लोड कितना है", "कितना लोड है", "माल कितना है", "load kitna hai", "how much is the load", "हाव मच इश दिल लोड", "लोट कितना है"],
     "truck_size": ["कितने टन का ट्रक चाहिए", "कितने टन की गाड़ी चाहिए", "kitne ton ka truck chahiye",
                    "कितना टन ट्रक चाहिए", "और कितने टर्न ड्रग चाहिए", "कितने टन ट्रक चाहिए कितने टन ट्रक चाहिए"],
     "truck": ["कौन सा ट्रक चाहिए", "कौन सी गाड़ी चाहिए", "kaun sa truck chahiye", "कितने चक्के की गाड़ी"],
-    "material": ["माल क्या है", "क्या लोड है", "maal kya hai"],
+    "material": ["माल क्या है", "maal kya hai", "किस चीज़ का लोड है", "लोड में क्या है"],
+    "load": ["लोड क्या है", "क्या लोड है", "कौन सा लोड है", "load kya hai", "what is the load", "लोड है क्या", "लोट क्या है", "वॉट इज़ द लोल"],
     "date": ["लोडिंग कब है", "किस दिन लगानी है", "loading kab hai"],
-    "rate": ["भाड़ा कितना है", "रेट क्या है", "कितना दोगे", "rate kya hai"],
+    "rate": ["भाड़ा कितना है", "रेट क्या है", "कितना दोगे", "rate kya hai", "कितने का लोड है", "लोड का कितना दोगे", "how much rate for the load", "what is the price"],
     "payment": ["एडवांस कितना मिलेगा", "पेमेंट कब मिलेगा", "advance kitna"],
     "commission": ["कमीशन कितना कटेगा", "दलाली कितनी", "commission kitna"],
     "other_detail": ["हॉल्टिंग मिलेगा क्या", "टोल किसका", "बिल्टी कौन बनाएगा"],
@@ -31,7 +33,7 @@ CASES = {
 }
 
 # Normal replies to the offer: these must go to the price rules untouched.
-REPLIES = ["हाँ चलेगा", "नहीं", "नहीं चाहिए", "सत्तर हज़ार लगेगा", "हैलो, सत्तर हज़ार लगेगा", "theek hai", "हाँ पक्का",
+REPLIES = ["लोड नहीं चाहिए", "लोड ठीक है", "हाँ चलेगा", "नहीं", "नहीं चाहिए", "सत्तर हज़ार लगेगा", "हैलो, सत्तर हज़ार लगेगा", "theek hai", "हाँ पक्का",
            "बहत्तर हज़ार से कम नहीं होगा", "रेट ठीक है", "रेट कम है", "भाड़ा बढ़ाओ", "गाड़ी खाली नहीं है", "ठीक है",
            "हा चले गया", "कितना टन है, सत्तर हज़ार लगेगा", ""]
 
@@ -54,3 +56,14 @@ def test_which_truck_is_not_who_is_calling():
             "हाँ चलेगा पर कितने प्राइस पे लेकर जाना है": "rate",
             "कौन": "who", "कौन बोल रहा है": "who", "कौन सी कंपनी से हो": "who", "हाँ चलेगा": None}
     assert {t: call_intent(t) for t in want} == want
+
+
+def test_replies_to_confirm_kijiye():
+    from truckmatch.llm import T, classify_reply
+    assert not [k for k, line in T["voice"].items() if "चलेग" in line]
+    assert T["voice"]["carrier_offer"].endswith("कन्फ़र्म कीजिए।") and T["voice"]["open_offer"] == "कन्फ़र्म कीजिए।"
+    for text in ("कन्फर्म", "कंफर्म है", "हाँ कन्फ़र्म", "कन्फर्म कर दो", "confirm", "हाँ चलेगा"):
+        assert classify_reply(text)[0] == "accept" and call_intent(text) is None, text
+    assert classify_reply("कंफर्म नहीं है")[0] == "reject"
+    assert classify_reply("कन्फर्म करके बताता हूँ")[0] == "unclear"       # "I'll confirm and tell you" is not a yes
+    assert call_intent("क्या कन्फर्म करना है") == "purpose"

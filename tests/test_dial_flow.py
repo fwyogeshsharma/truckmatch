@@ -188,3 +188,81 @@ def test_next_number_is_dialled_5_seconds_after_the_call_ended(monkeypatch, tmp_
     assert [n for n, _ in dialled] == ["1", "2", "3"]
     assert results == [("1", "declined"), ("2", "call failed"), ("3", "declined")]
     assert 2.25 < dialled[1][1] - ended[0] < 2.7 and reports == ["1", "3"]
+
+
+ENDINGS = {                                                      # what the owner does -> result told to the chat
+    "cuts the call while it rings": (dict(answer=None, rings=0.4), "not answered"),
+    "never answers": (dict(answer=None, rings=1.6), "not answered"),
+    "answers and hangs up": (dict(answer=0.2, talk=0.9), "hung up before deciding"),
+    "answers but says nothing": (dict(answer=0.2), "no_answer_retry"),
+}
+
+
+@pytest.mark.parametrize("ending", ENDINGS)
+def test_next_call_follows_every_kind_of_ending(monkeypatch, tmp_path, ending):
+    how, want = ENDINGS[ending]
+    waiting, results = [{"number": "+919800000003"}], []
+    line = Phone()
+    state = {"freed": None, "gap": None}
+
+    class Det:
+        on, _last_seen = False, 0.0
+
+        def poll(self):
+            self.on = line.talking()
+            if self.on:
+                self._last_seen = time.monotonic()
+            return self.on
+
+    def dial(number):
+        assert not line.in_call()
+        line.log.append(number)
+        if len(line.log) == 1:
+            line.answer, line.talk, line.rings = how.get("answer"), how.get("talk"), how.get("rings", 1)
+        else:
+            state["gap"] = time.monotonic() - state["freed"]
+            line.answer, line.talk = 0.1, 0.3
+        line.presses, line.t0 = 0, time.monotonic()
+        return True
+
+    def in_call():
+        was, now = line.t0, Phone.in_call(line)
+        if was is not None and not now and state["freed"] is None:
+            state["freed"] = was + (line.rings if line.answer is None else line.answer + line.talk)
+        return now
+
+    def hang_up_if_on():
+        if in_call():
+            line.t0 = None
+            state["freed"] = state["freed"] or time.monotonic()
+
+    async def pick_route(a): return SimpleNamespace(terminate=lambda: None), None, None, "test"
+
+    async def one_call(a, p, i, o, r, e, m, live=None, start_after=0):
+        end = time.monotonic() + 1.2                             # a silent owner: the agent says goodbye by itself
+        while live() and time.monotonic() < end:
+            await asyncio.sleep(0.05)
+        done = {"thread_state": "open"} if not live() else {"call_result": "no_answer_retry"}
+        (tmp_path / "trace.json").write_text(json.dumps(done))
+        return tmp_path
+
+    class Client:
+        def __init__(self, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *x): pass
+        async def get(self, url): return SimpleNamespace(json=lambda: waiting.pop(0) if waiting else {"number": None})
+
+    async def ok(*x): return True
+    async def tell(backend, body): results.append(body["result"])
+    async def prepare(*x): pass
+    line.in_call, line.dial, line.hang_up_if_on = in_call, dial, hang_up_if_on
+    for name, value in {"CallDetector": Det, "phone_link": line, "add_to_call_list": lambda *x: None, "services_ok": ok,
+                        "check_setup": lambda: None, "report_result": tell, "ALIVE": tmp_path / "alive",
+                        "DIAL_GRACE_SECS": 0.2, "IDLE_CLOSE_SECS": 0.2, "NEXT_CALL_SECS": 2.5,
+                        "httpx": SimpleNamespace(AsyncClient=Client, HTTPError=OSError),
+                        "sim_call": SimpleNamespace(prepare=prepare, pick_route=pick_route, one_call=one_call)}.items():
+        monkeypatch.setattr(dw, name, value)
+    asyncio.run(dw.agent_window(SimpleNamespace(number="+919800000002", request="{}", backend="http://x", start_after=0)))
+    print(f"GAP {ending}: {state['gap']:.1f} s (wanted 2.5)")
+    assert line.log == ["+919800000002", "+919800000003"] and results[0] == want
+    assert 2.0 < state["gap"] < 3.4

@@ -38,7 +38,8 @@ DEFAULT_SCRIPT = [
 def demo_deal(phone: str) -> tuple[Coordinator, str]:
     """One load and one truck, like tests/test_engine._pair: Pune -> Chennai, 12 t container."""
     ref = date.today() + timedelta(days=2)
-    load = Load("L1", "S1", "Apex", "+919800000001", "pune", "chennai", 12, "container", ref)
+    load = Load("L1", "S1", "Apex", "+919800000001", "pune", "chennai", 12, "container", ref,
+                material="paint")
     truck = Truck("T1", "O1", "Ramesh Yadav", phone, "MH12AB1234", "container", 15, "pune", ref,
                   ["chennai"], rating=4.5, trips_completed=30, kyc_verified=True)
     co = Coordinator()

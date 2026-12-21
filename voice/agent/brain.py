@@ -160,13 +160,16 @@ class TruckMatchBrain(FrameProcessor):
         """A template filled from the load record and the current offer (never a new price)."""
         deal, th = self._thread()
         L = deal.load
+        if th.pending is not None:
+            # "₹X पक्का?" is still open and a yes to it books: always ask it again. (These two already say the price.)
+            open_q = T["voice"]["open_yes_no"] if key in ("voice_repeat_short", "q_rate") else self._open_q()
+        else:
+            # A plain answer ("कंटेनर गाड़ी चाहिए।") stands alone; only lines that say the price ask to confirm it.
+            open_q = self._open_q() if "{price}" in T["voice"][key] else ""
         return self.co._say(key, "voice", origin=L.origin.title(), dest=L.destination.title(),
                             weight=L.weight_tonnes, truck=L.truck_type, material=L.material,
                             date=L.pickup_date.strftime("%d %b"), days=L.payment_terms_days,
-                            price=th.pending if th.pending is not None else th.offer,
-                            # these two lines already say the price: don't say it twice
-                            open_q=T["voice"]["open_yes_no"] if th.pending is not None and key in
-                            ("voice_repeat_short", "q_rate") else self._open_q())
+                            price=th.pending if th.pending is not None else th.offer, open_q=open_q).strip()
 
     async def _answer(self, intent: str):
         deal, th = self._thread()
@@ -188,9 +191,11 @@ class TruckMatchBrain(FrameProcessor):
             await self._repeat_offer()
             return
         L = deal.load
+        known = len((L.material or "").strip()) > 1 and L.material.strip().lower() not in ("general", "none", "na", "n/a")
         key = {"route": "q_route", "weight": "q_weight", "truck": "q_truck", "truck_size": "q_truck_size", "date": "q_date", "rate": "q_rate",
                "more": "q_more", "who": "q_who", "purpose": "q_purpose", "machine": "q_machine",
-               "material": "q_material" if L.material and L.material != "general" else "q_agent_will_tell",
+               "material": "q_material" if known else "q_material_unknown",
+               "load": "q_load" if known else "q_load_unknown",
                "payment": "q_payment_advance" if L.payment_terms_days == 0 else "q_payment_days",
                }.get(intent, "q_agent_will_tell")         # commission, number_source, other_detail: a person tells
         await self._say(self._line(key), f"owner asked: {intent}")

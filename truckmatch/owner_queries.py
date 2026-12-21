@@ -49,7 +49,7 @@ TRUCK = ["kaun sa truck", "kaunsa truck", "kaun si gaadi", "kaunsi gaadi", "kaun
 WHO = ["kaun bol", "kon bol", "aap kaun", "aap kon", "kaun ho", "kaun hai", "kis company", "kaun si company",
        "kahan se bol", "kaha se bol", "company",
        "कौन बोल", "आप कौन", "कौन हो", "कौन है", "किस कंपनी", "कौन सी कंपनी", "कहाँ से बोल", "कहां से बोल", "कंपनी"]
-PURPOSE = ["matlab", "kya kaam", "kis liye", "kisliye", "kyon phone", "kyu phone", "samajh nahi", "samjha nahi",
+PURPOSE = ["kya confirm", "क्या कन्फर्म", "क्या कंफर्म", "matlab", "kya kaam", "kis liye", "kisliye", "kyon phone", "kyu phone", "samajh nahi", "samjha nahi",
            "samjhi nahi", "मतलब", "क्या काम", "किस लिए", "किसलिए", "क्यों फोन", "समझ नहीं", "समझा नहीं", "समझी नहीं"]
 NOT_FOLLOWED = ["samajh nahi", "samjha nahi", "samjhi nahi", "समझ नहीं", "समझा नहीं", "समझी नहीं"]
 PAYMENT = ["advance", "balance", "payment", "cash", "paisa kab", "paise kab", "paisa kaise", "paise kaise",
@@ -64,8 +64,20 @@ TONNE = ["ton", "tonne", "tan", "टन", "टर्न", "टंड", "टन�
 VEHICLE = ["truck", "trak", "gaadi", "gadi", "ट्रक", "गाडी", "गाड़ी", "ड्रग", "ट्रग", "टरक"]
 WEIGHT = ["ton", "tonne", "wajan", "vajan", "wazan", "kitna maal", "kitna mal", "overload",
           "टन", "टर्न", "टंड", "वजन", "कितना माल", "ओवरलोड"]
-MATERIAL = ["kaun sa maal", "konsa maal", "कौन सा माल", "कौनसा माल", "maal kya", "mal kya", "kya maal", "kya mal", "kya load", "material", "kya saman", "saman kya",
-            "माल क्या", "क्या माल", "क्या लोड", "मटेरियल", "क्या सामान", "सामान क्या"]
+MATERIAL = ["kaun sa maal", "konsa maal", "कौन सा माल", "कौनसा माल", "maal kya", "mal kya", "kya maal", "kya mal", "material", "kya saman", "saman kya",
+            "माल क्या", "क्या माल", "मटेरियल", "क्या सामान", "सामान क्या",
+            "kis cheez ka", "kis chij ka", "load mein kya", "load me kya", "maal mein kya",
+            "किस चीज का", "किस चीज़ का", "लोड में क्या", "माल में क्या", "गाडी में क्या"]
+# "लोड" for the goods themselves. Checked after RATE: "लोड का कितना दोगे" / "कितने का लोड है" ask for the money.
+LOAD_WEIGHT = ["load kitna", "kitna load", "load kitni", "maal kitna", "mal kitna", "how much load", "how much is the load",
+               "how heavy", "लोड कितना", "कितना लोड", "लोड कितनी", "माल कितना", "लोट कितना", "कितना लोट"]
+LOAD_WHAT = ["load kya", "kya load", "load hai kya", "kaun sa load", "kaunsa load", "konsa load", "load kaun sa",
+             "load kaunsa", "kaisa load", "load kaisa", "what is the load", "what load", "which load",
+             "लोड क्या", "क्या लोड", "लोड है क्या", "कौन सा लोड", "कौनसा लोड", "लोड कौन सा", "लोड कौनसा", "कैसा लोड",
+             "लोड कैसा", "व्हाट इज द", "वॉट इज द",
+             "लोट क्या", "क्या लोट", "कौन सा लोट", "लोट कौन सा"]        # "लोट": how the ears wrote "लोड" at 8 kHz
+HOW_MUCH = ["how much", "हाउ मच", "हाव मच"]                          # with "load": the weight, not the money
+LOAD_WORD = ["load", "लोड", "लोट"]
 DATE = ["kab", "kis din", "kaun se din", "tarikh", "tareekh", "date",
         "कब", "किस दिन", "कौन से दिन", "तारीख", "डेट"]
 ROUTE = ["kidhar", "kahan se", "kaha se", "kahan ka", "kaha ka", "kahan jana", "kaha jana", "kahan tak",
@@ -77,8 +89,8 @@ RATE = ["bhada", "bhara", "bhaada", "rate", "kiraya", "kitna doge", "kitne doge"
         "भाडा", "रेट", "किराया", "कितना दोगे", "कितने दोगे", "कितना मिलेगा", "कितने का", "कितना पैसा",
         "पैसा कितना", "कितने में"]
 MORE = ["aur batao", "aur bataiye", "aage bolo", "aage batao", "pura batao", "poora batao", "pehle batao",
-        "pahle batao", "detail", "jankari",
-        "और बताओ", "और बताइए", "आगे बोलो", "आगे बताओ", "पूरा बताओ", "पहले बताओ", "डिटेल", "जानकारी"]
+        "pahle batao", "detail", "jankari", "ke baare mein", "ke bare me",
+        "और बताओ", "और बताइए", "आगे बोलो", "आगे बताओ", "पूरा बताओ", "पहले बताओ", "डिटेल", "जानकारी", "के बारे में"]
 WHO_WEAK = ["kaun", "kon", "कौन"]
 # "कौन सा / सी" = "which one", never "who". Call 20261221-f38b07: "ट्रक कौन सा चाहिए" got the "who is calling" answer.
 WHICH = ["kaun sa", "kaunsa", "kon sa", "konsa", "kaun si", "kaunsi", "konsi",
@@ -92,7 +104,8 @@ QWORD = ["kya", "kitna", "kitne", "kitni", "kab", "kahan", "kaha", "kidhar", "ka
 # Checked in this order: the first list with a hit names the question.
 QUESTIONS = [("number_source", NUMBER_SOURCE), ("truck", TRUCK), ("who", WHO), ("purpose", PURPOSE),
              ("payment", PAYMENT), ("commission", COMMISSION), ("other_detail", OTHER_DETAIL), ("weight", WEIGHT),
-             ("material", MATERIAL), ("date", DATE), ("route", ROUTE), ("rate", RATE), ("more", MORE),
+             ("material", MATERIAL), ("date", DATE), ("route", ROUTE), ("rate", RATE),
+             ("weight", LOAD_WEIGHT), ("load", LOAD_WHAT), ("more", MORE),
              ("who", WHO_WEAK)]
 # The phone company's recording, not the owner. Call 20261221-19c584: "कृपया कुछ समय पश्चात प्रयास करे ... नंबर यू हेव डाल"
 UNREACHABLE = ["samay pashchat", "pashchat prayas", "number you have", "number you are", "not reachable", "subscriber",
@@ -110,7 +123,7 @@ def call_intent(text: str) -> str | None:
     """The owner's query, or None when it is a normal reply to the offer (yes / no / a price / unknown).
 
     'repeat' 'stop' | 'dont_call' 'wrong_number' 'human' 'busy' (these end the call) | 'machine' 'number_source'
-    'truck' 'truck_size' 'who' 'purpose' 'payment' 'commission' 'other_detail' 'weight' 'material' 'date' 'route' 'rate' 'more'
+    'truck' 'truck_size' 'who' 'purpose' 'payment' 'commission' 'other_detail' 'weight' 'material' 'load' 'date' 'route' 'rate' 'more'
     """
     low, raw = normalize(text).strip(), text.lower()
     if not low:
@@ -137,6 +150,8 @@ def call_intent(text: str) -> str | None:
         # "कितने टन का ट्रक चाहिए": the size of the TRUCK, not the weight of the load (call 20261219, 14:30)
         if _hit(low, raw, TONNE) and _hit(low, raw, VEHICLE):
             return "truck_size"
+        if _hit(low, raw, HOW_MUCH) and _hit(low, raw, LOAD_WORD) and not _hit(low, raw, RATE):
+            return "weight"
         which = _hit(low, raw, WHICH)
         if which and (_hit(low, raw, VEHICLE) or _hit(low, raw, WHICH_WANTED)):
             return "truck"                                # "ट्रक कौन सा चाहिए", "कौन सा चाहिए"

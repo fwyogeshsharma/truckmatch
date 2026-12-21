@@ -295,6 +295,17 @@ TRUCK_HI = {"container": "कंटेनर", "open_body": "ओपन बॉड
             "tipper": "टिपर", "reefer": "रीफ़र", "lcv": "छोटी"}
 
 
+MATERIAL_HI = {
+    "paper rolls": "पेपर रोल", "paper": "पेपर", "tiles": "टाइल्स", "pharma cartons": "दवाई के कार्टन", "pharma": "दवाई",
+    "medicines": "दवाई", "cables": "केबल", "plastic granules": "प्लास्टिक दाने", "plastic": "प्लास्टिक",
+    "auto parts": "ऑटो पार्ट्स", "machinery": "मशीनरी", "yarn bales": "धागे की गांठों", "yarn": "धागे", "steel": "स्टील", "paint": "पेंट", "paints": "पेंट",
+    "iron": "लोहे", "cement": "सीमेंट", "cotton": "कॉटन", "textiles": "कपड़े", "textile": "कपड़े", "garments": "कपड़े",
+    "rice": "चावल", "wheat": "गेहूँ", "sugar": "चीनी", "onion": "प्याज", "vegetables": "सब्ज़ी", "fruits": "फल",
+    "furniture": "फ़र्नीचर", "electronics": "इलेक्ट्रॉनिक्स", "chemicals": "केमिकल", "fmcg": "किराने", "grain": "अनाज",
+    "marble": "मार्बल", "coal": "कोयले", "sand": "रेत", "fertilizer": "खाद", "wood": "लकड़ी", "timber": "लकड़ी",
+}
+
+
 def spoken_facts(facts: dict) -> dict:
     """Make template facts speakable by a Hindi voice: prices and numbers in words, cities and dates in
     Devanagari. Unknown cities stay as written (the voice reads simple Roman words reasonably)."""
@@ -307,6 +318,8 @@ def spoken_facts(facts: dict) -> dict:
             out[k] = CITY_HI.get(out[k].strip().lower(), out[k])
     if isinstance(out.get("truck"), str):
         out["truck"] = TRUCK_HI.get(out["truck"].strip().lower(), out["truck"])
+    if isinstance(out.get("material"), str):
+        out["material"] = MATERIAL_HI.get(" ".join(out["material"].lower().split()), out["material"])
     if isinstance(out.get("days"), (int, float)) and out["days"] >= 1:
         out["days"] = amount_to_hindi_words(out["days"], rupaye=False)
     w = out.get("weight")

@@ -25,8 +25,9 @@ class FakeLLM:
         return None                                  # not a question it knows
 
 
-def _call(lines, decision="accept", delay=0.0):
+def _call(lines, decision="accept", delay=0.0, material="paint"):
     co, tid = demo_deal("+919800000002")
+    co.deals["L1"].load.material = material
     co.llm = llm = FakeLLM(co.llm, decision, delay)
     b = TruckMatchBrain(co, tid, CallTrace("test", {}))
     said = []
@@ -86,3 +87,27 @@ def test_slow_model_falls_back_in_time(monkeypatch):
         return r, time.perf_counter() - t
     r, secs = asyncio.run(run())
     assert r == {} and secs < 0.6
+
+
+def test_only_price_lines_ask_to_confirm():
+    for line in ("ट्रक कौन सा चाहिए", "कितने टन का ट्रक चाहिए", "कहाँ से उठाना है", "लोडिंग कब है", "एडवांस कितना मिलेगा"):
+        said = _call([line])[2][-1]
+        assert "कन्फ़र्म" not in said and said.endswith("।"), said
+    assert _call(["ट्रक कौन सा चाहिए"])[2][-1] == "कंटेनर गाड़ी चाहिए।"
+    assert _call(["भाड़ा कितना है"])[2][-1].endswith("कन्फ़र्म कीजिए।")
+    b, _, said = _call(["ट्रक कौन सा चाहिए", "हाँ"])                       # that "हाँ" only leads to the read-back
+    assert "पक्का?" in said[-1] and not b.outcome()["booked"]
+    said = _call(["हाँ चलेगा", "ट्रक कौन सा चाहिए"])[2][-1]                 # price being confirmed: ask it again
+    assert said.endswith("हाँ या नहीं बोलिए।")
+
+
+def test_what_and_how_much_is_the_load():
+    from truckmatch.llm import T
+    from truckmatch.hindi import spoken_facts
+    assert _call(["लोड कितना है"])[2][-1] == "बारह टन माल है, कंटेनर गाड़ी चाहिए।"
+    assert _call(["लोड क्या है"])[2][-1] == "पेंट का लोड है, बारह टन। पुणे से चेन्नई ले जाना है।"
+    assert _call(["माल क्या है"])[2][-1] == "पेंट का माल है, बारह टन।"
+    said = _call(["लोड क्या है"], material="general")[2][-1]              # goods not in the record: say so, no guess
+    assert said.startswith("बारह टन का लोड है, पुणे से चेन्नई") and "एजेंट" in said and "भाड़ा" not in said
+    f = spoken_facts({"material": "Paper  Rolls", "weight": 12, "origin": "Pune", "dest": "Chennai", "open_q": ""})
+    assert T["voice"]["q_load"].format(**f).strip() == "पेपर रोल का लोड है, बारह टन। पुणे से चेन्नई ले जाना है।"
