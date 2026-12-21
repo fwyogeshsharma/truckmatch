@@ -13,11 +13,13 @@ def test_only_a_complete_mobile_number_is_accepted():
 
 
 def test_commands():
-    for text in ("call all", "Call all transporter", "call all trucks", "call 'all'"):
+    for text in ("call all", "Call all transporter", "call all trucks", "call 'all'", "call above", "Call the above",
+                 "call all above", "call above owners", "call all truck owners"):
         assert command_of(text) == "all"
     assert command_of("call stop") == command_of("stop calling") == "stop"
     assert command_of("call 98765") == "one"
     assert command_of("call karo") is None and command_of("call all the people tomorrow") is None
+    assert command_of("call above 5000 rate") is None and command_of("call me above") is None
 
 
 def test_numbers_come_from_the_truck_list():
@@ -47,3 +49,20 @@ def test_queue_hands_out_in_order_and_drops_stale_requests(monkeypatch):
     assert q.take()["number"] == "2"
     now[0] += calls.IDLE_TTL_SECS + 1
     assert q.take() is None and len(q) == 0
+
+
+def test_only_the_exact_number_may_be_called():
+    from voice.agent.phone_link import may_call, same_number
+    assert same_number("+91 98765 43210", "+919876543210") and same_number("9876543210", "+919876543210")
+    for other in ("", "987654321", "98765432101", "9876543211", "+1 9876543210"):
+        assert not same_number(other, "+919876543210")
+        assert not may_call(other, "+919876543210")
+    assert may_call("Ramesh Transport", "+919876543210")      # saved contact: Phone Link shows the name
+
+
+def test_phone_company_recording_is_not_an_owner():
+    from truckmatch.owner_queries import call_intent
+    for text in ("कृपया कुछ समय पश्चात प्रयास करे तो नंबर यू हेव डाल", "the number you are calling is switched off"):
+        assert call_intent(text) == "unreachable"
+    for text in ("कुछ समय बाद बताता हूँ", "नंबर कहाँ से मिला", "हाँ चलेगा"):
+        assert call_intent(text) != "unreachable"
