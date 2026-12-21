@@ -149,3 +149,42 @@ def test_call_all_goes_one_by_one(monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         asyncio.run(dw.listen(SimpleNamespace(backend="http://x")))
     assert events == ["open 1", "close 1", "open 2", "close 2", "open 3", "close 3"]
+
+
+def test_next_number_is_dialled_5_seconds_after_the_call_ended(monkeypatch, tmp_path):
+    waiting = [{"number": "2"}, {"number": "3"}]
+    dialled, ended, results, reports = [], [], [], []
+
+    class Client:
+        def __init__(self, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *x): pass
+        async def get(self, url): return SimpleNamespace(json=lambda: waiting.pop(0) if waiting else {"number": None})
+
+    async def handle(a, number, ears, mouth):
+        dialled.append((number, time.monotonic()))
+        if number == "2":
+            raise RuntimeError("this one fails")
+        await asyncio.sleep(0.05)
+        a.over = time.monotonic()
+        ended.append(a.over)
+
+        async def slow_report():
+            await asyncio.sleep(0.3)
+            reports.append(number)
+        a.later.append(slow_report())
+        await asyncio.sleep(0.1)                                 # saving files after the call
+        return {"result": "declined"}
+
+    async def ok(*x): return True
+    async def tell(backend, body): results.append((body["number"], body["result"]))
+    async def prepare(*x): await asyncio.sleep(0.05)
+    monkeypatch.setattr(dw, "httpx", SimpleNamespace(AsyncClient=Client, HTTPError=OSError))
+    for name, value in {"handle": handle, "services_ok": ok, "report_result": tell, "check_setup": lambda: None,
+                        "IDLE_CLOSE_SECS": 0.2, "NEXT_CALL_SECS": 2.3, "ALIVE": tmp_path / "alive",
+                        "sim_call": SimpleNamespace(prepare=prepare)}.items():
+        monkeypatch.setattr(dw, name, value)
+    asyncio.run(dw.agent_window(SimpleNamespace(number="1", request="{}", backend="http://x")))
+    assert [n for n, _ in dialled] == ["1", "2", "3"]
+    assert results == [("1", "declined"), ("2", "call failed"), ("3", "declined")]
+    assert 2.25 < dialled[1][1] - ended[0] < 2.7 and reports == ["1", "3"]

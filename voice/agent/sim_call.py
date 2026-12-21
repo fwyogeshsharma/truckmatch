@@ -246,7 +246,7 @@ async def one_call(a, p, dev_in, dev_out, route: str, ears: Ears, mouth: Mouth, 
         script = [] if a.script == "-" else [x.strip() for x in (a.script or CALL_SCRIPT).split("|") if x.strip()]
         folder = await run_call(chunks(), send, clear, ears, mouth, mode=f"SIM call via Phone Link (Bluetooth), {route}",
                                 script=script, barge_in=not a.no_barge_in,
-                                deal=getattr(a, "deal", None),
+                                deal=getattr(a, "deal", None), later=getattr(a, "later", None),
                                 meta={"door": "Phone Link loopback + VB-Cable",
                                       "trigger": "auto (call detector)" if live else "manual"})
     finally:

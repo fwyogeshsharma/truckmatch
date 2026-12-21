@@ -115,8 +115,10 @@ async def owner_track_report(folder, rec, vad_rows: list[dict], ears):
 
 
 async def run_call(chunks, send, clear, ears, mouth, *, mode: str, script: list[str] | None = None,
-                   barge_in: bool = True, meta: dict | None = None, lead_secs: float = 0.0, deal=None):
-    """Runs one call to the end; returns the folder with trace.md, trace.json, audio/ and call.wav."""
+                   barge_in: bool = True, meta: dict | None = None, lead_secs: float = 0.0, deal=None,
+                   later: list | None = None):
+    """Runs one call to the end; returns the folder with trace.md, trace.json, audio/ and call.wav.
+    later: if given, the slow owner-track report is put in it as a coroutine instead of being waited for."""
     call_id = f"{date.today():%Y%m%d}-{uuid.uuid4().hex[:6]}"
     co, truck_id = deal or demo_deal("+919800000002")        # deal: (Coordinator, truck_id) of a real load
     script = script or []
@@ -146,7 +148,7 @@ async def run_call(chunks, send, clear, ears, mouth, *, mode: str, script: list[
 
     async def on_hangup():
         if task_ref.get("task"):
-            await task_ref["task"].queue_frame(EndFrame())
+            await task_ref["task"].cancel()              # nobody is listening: drop what is still to be said
 
     line = SimLine(clock, rec_holder, send=send, clear=clear, lead_secs=lead_secs)
     task = PipelineTask(Pipeline([SourceIn(chunks, clock, rec_holder, on_hangup), turn, brain, speech, line]),
@@ -164,9 +166,15 @@ async def run_call(chunks, send, clear, ears, mouth, *, mode: str, script: list[
         with open(folder / "vad.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=list(vad_rows[0]))
             w.writeheader(); w.writerows(vad_rows)
-    try:
-        await owner_track_report(folder, rec_holder["rec"], vad_rows, ears)
-    except Exception as e:
-        logger.warning(f"owner track report failed: {e!r}")
+
+    async def report():
+        try:
+            await owner_track_report(folder, rec_holder["rec"], vad_rows, ears)
+        except Exception as e:
+            logger.warning(f"owner track report failed: {e!r}")
+    if later is None:
+        await report()
+    else:
+        later.append(report())
     print(f"\nCALL TRACE: {folder / 'trace.md'}", flush=True)
     return folder

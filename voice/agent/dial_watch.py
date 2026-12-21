@@ -3,8 +3,8 @@
     powershell -ExecutionPolicy Bypass -File voice\\run_dial_watch.ps1 --backend http://<server ip>:8010
 
 The listener waits for a request. Each request opens its own "TruckMatch ALWAYS-ON agent" window, which opens the
-number in Phone Link, presses Call, talks, hangs up and closes. `call all` does this for one number after another
-and stops as soon as an owner accepts the load. Without a request nothing is answered,
+number in Phone Link, presses Call, talks and hangs up. Several numbers are called one after another in that window,
+5 s after the previous call ended, until an owner accepts the load. Without a request nothing is answered,
 so don't run sim_watch at the same time.
 Note: the call detector can't see who is on the line. An incoming call that arrives while a request is waiting
 to connect would be taken for it.
@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import httpx
 from loguru import logger
@@ -32,7 +33,10 @@ CONNECT_SECS = 90
 DIAL_GRACE_SECS = 5             # Phone Link needs a moment to show the call it is dialling
 END_AGAIN_SECS = 3
 LINE_FREE_SECS = 20             # after the agent has finished: keep pressing End this long
-WINDOW_SECS = 600               # an agent window older than this is stuck: close it, or no further number is called
+WINDOW_SECS = 600               # one call longer than this is stuck: end it, or no further number is called
+NEXT_CALL_SECS = 5              # from the end of one call to dialling the next number
+IDLE_CLOSE_SECS = 10            # no further number: the agent window closes after this
+ALIVE = Path("logs/dial_window.alive")      # touched at every call: tells the listener the window is not stuck
 
 
 async def line_free(det: CallDetector) -> bool:
@@ -100,6 +104,9 @@ async def handle(a, number: str, ears: Ears, mouth: Mouth) -> dict:
     finally:
         p.terminate()
         poller.cancel()
+        a.over = min(getattr(det, "_last_seen", 0) or time.monotonic(), time.monotonic())     # line went quiet
+        if det.on:                                               # still on: it ends when End is pressed, just below
+            a.over = time.monotonic()
         if not await line_free(det):                             # also after a crash
             print("Could not end the call: hang up the phone.", flush=True)
     add_to_call_list(t_start, folder)
@@ -113,25 +120,70 @@ async def handle(a, number: str, ears: Ears, mouth: Mouth) -> dict:
             "booked": bool(d.get("booked")), "price": d.get("price")}
 
 
-async def agent_window(a):
-    """Runs inside the popped-up window: one requested number, one call."""
-    ctypes.windll.kernel32.SetConsoleTitleW(f"TruckMatch ALWAYS-ON agent - call {a.number}")
-    report = {"result": "call failed"}
+async def one_number(a, request: dict, ears: Ears, mouth: Mouth):
+    """Calls one number and tells the backend how it went. a.over = when that call ended."""
+    number, report = request["number"], {"result": "call failed"}
+    ctypes.windll.kernel32.SetConsoleTitleW(f"TruckMatch ALWAYS-ON agent - call {number}")
+    a.over = None
+    ALIVE.touch()
     try:
-        request = json.loads(a.request)
-        a.deal = (build_deal(request["load"], a.number, request.get("name", ""), request.get("truck_no", ""))
+        a.deal = (build_deal(request["load"], number, request.get("name", ""), request.get("truck_no", ""))
                   if request.get("load") else None)
-        ears, mouth = Ears(), Mouth()
-        if not await services_ok(ears, mouth):
-            print("Ears/mouth services are not running: bash voice/start_services.sh", flush=True)
-            return
-        check_setup()
         await sim_call.prepare(ears, mouth, a.deal)
-        report = await handle(a, a.number, ears, mouth)
-    finally:
-        await report_result(a.backend, {"number": a.number, **report})
-        print(f"Result: {report['result']}. This window closes in 10 s.", flush=True)
-        await asyncio.sleep(10)
+        if a.dial_at:
+            await asyncio.sleep(max(0.0, a.dial_at - time.monotonic()))
+        report = await asyncio.wait_for(handle(a, number, ears, mouth), WINDOW_SECS)
+    except Exception as e:                                       # this number failed: the others are still called
+        logger.exception(f"call failed: {e!r}")
+    a.over = a.over or time.monotonic()
+    await report_result(a.backend, {"number": number, **report})
+    print(f"Result: {report['result']}.", flush=True)
+
+
+async def next_request(a) -> dict | None:
+    """The next number to call, or None when none comes for a while. Asked shortly before it is dialled, so that
+    "call stop" still works between two calls."""
+    a.dial_at = a.over + NEXT_CALL_SECS
+    await asyncio.sleep(max(0.0, a.dial_at - 2 - time.monotonic()))
+    end = time.monotonic() + IDLE_CLOSE_SECS
+    async with httpx.AsyncClient(timeout=5) as c:
+        while time.monotonic() < end:
+            try:
+                request = (await c.get(a.backend.rstrip("/") + "/call/next")).json()
+                if request.get("number"):
+                    return request
+            except (httpx.HTTPError, ValueError) as e:
+                logger.warning(f"backend not reachable: {e!r}")
+            await asyncio.sleep(1)
+    return None
+
+
+async def agent_window(a):
+    """Runs inside the popped-up window: calls the requested number, then the waiting ones, one after another."""
+    ears, mouth = Ears(), Mouth()
+    if not await services_ok(ears, mouth):
+        print("Ears/mouth services are not running: bash voice/start_services.sh", flush=True)
+        await report_result(a.backend, {"number": a.number, "result": "call failed"})
+        await asyncio.sleep(IDLE_CLOSE_SECS)
+        return
+    check_setup()
+    request, reports, a.dial_at = {**json.loads(a.request), "number": a.number}, [], None
+    while request:
+        a.later = []
+        await one_number(a, request, ears, mouth)
+        reports += [asyncio.create_task(x) for x in a.later]     # the slow call report: written during the next call
+        request = await next_request(a)
+        if request:
+            print(f"Next number: {request['number']}", flush=True)
+    print("No more numbers. This window closes.", flush=True)
+    await asyncio.gather(*reports, return_exceptions=True)
+
+
+def close_window(window: subprocess.Popen):
+    import psutil                                                # .venv python.exe only starts the real python
+    for x in psutil.Process(window.pid).children(recursive=True):
+        x.kill()
+    window.kill()
 
 
 def open_agent_window(a, request: dict) -> subprocess.Popen:
@@ -148,16 +200,16 @@ async def listen(a):
     if not await services_ok(Ears(), Mouth()):
         raise SystemExit("Ears/mouth services are not running: bash voice/start_services.sh")
     url = a.backend.rstrip("/") + "/call/next"
-    window, opened = None, 0.0
+    window = None
     async with httpx.AsyncClient(timeout=10) as c:
         (await c.get(url)).raise_for_status()             # wrong address: fail now; also drops a stale request
         print(f"READY: type  call <number>  in the app chat. Listening to {a.backend}", flush=True)
         while True:
             await asyncio.sleep(2)
             if window and window.poll() is None:          # one call at a time: the next number waits
-                if time.monotonic() - opened > WINDOW_SECS:
+                if time.time() - ALIVE.stat().st_mtime > WINDOW_SECS + 60:
                     logger.warning("agent window is stuck: closing it")
-                    window.kill()
+                    close_window(window)
                 continue
             try:
                 request = (await c.get(url)).json()
@@ -166,7 +218,8 @@ async def listen(a):
                 continue
             if request.get("number"):
                 print(f"Call requested: {request['number']}. Opening the agent window.", flush=True)
-                window, opened = open_agent_window(a, request), time.monotonic()
+                ALIVE.touch()
+                window = open_agent_window(a, request)
 
 
 if __name__ == "__main__":
