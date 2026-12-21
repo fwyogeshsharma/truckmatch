@@ -259,8 +259,15 @@ class TruckMatchBrain(FrameProcessor):
             # A yes only leads to "₹X पक्का?" (the rules must hear the real yes); a counter to "the rate is fixed".
             # A no is not trusted to end the call: ask "हाँ या नहीं" instead.
             lost = reading.get("decision") not in ("accept", "counter")
+        matched_by = "rules"
+        if lost and th is not None and text.strip() and self.co.llm.online:
+            # Words the rules don't know: the model may only name a question we already have an answer for.
+            intent = await asyncio.to_thread(self.co.llm.match_question, text)
+            if intent:
+                lost, matched_by = False, "LLM"
         if intent or lost:
-            step = {"step": "call_intent", "intent": intent or "not_understood", "open_question": self._open_q(),
+            step = {"step": "call_intent", "intent": intent or "not_understood", "by": matched_by,
+                    "open_question": self._open_q(),
                     "counters": {"repeats": self.repeats, "not_understood": self.not_understood}}
             steps = [step]
             if reading:

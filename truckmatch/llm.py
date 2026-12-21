@@ -304,6 +304,23 @@ Examples:
 """
 
 
+# Questions that have a fixed spoken answer. Nothing here ends a call or touches the price.
+_QUESTIONS = {
+    "route": "from where to where the load goes, pickup or drop place",
+    "weight": "how heavy the load is",
+    "truck": "which kind of truck or body is needed",
+    "date": "when or what time the loading is",
+    "rate": "how much money is offered for this trip",
+    "payment": "how and when the money is paid, advance or balance",
+    "material": "what goods are to be carried",
+    "who": "who is calling, which company",
+    "machine": "whether the caller is a real person or a computer",
+    "commission": "whether any commission or cut is taken",
+    "other_detail": "another practical detail: toll, diesel, unloading, detention, labour, documents",
+}
+CALL_TIMEOUT = 5.0             # longest a caller is kept waiting for the model
+
+
 class LLM:
     def __init__(self, model: str = "claude-sonnet-5-5"):
         self.client = None
@@ -344,6 +361,23 @@ class LLM:
         except (httpx.HTTPError, KeyError, ValueError) as e:
             log.warning("local LLM unavailable, using rules/templates: %s", e)
             return ""
+
+    def match_question(self, text: str) -> str | None:
+        """Which known question is the truck owner asking, in words the rules don't know? None if not sure."""
+        if not self.online:
+            return None
+        options = "\n".join(f"  {k} - {v}" for k, v in _QUESTIONS.items())
+        prompt = ("A truck owner in India said this on a phone call about a freight load (Hindi, may be badly "
+                  f"transcribed). Which question are they asking?\n{options}\n  none - not one of these questions, "
+                  "a statement, noise, or you are not sure\n"
+                  f'Message: {text}\nAnswer as JSON: {{"question": "..."}}')
+        try:
+            out = self._ask(prompt, as_json=True, timeout=CALL_TIMEOUT)
+            found = json.loads(re.search(r"\{.*\}", out, re.S).group(0)).get("question")
+        except Exception as e:                       # a call must carry on whatever the model does
+            log.warning("question matching failed: %s", e)
+            return None
+        return found if found in _QUESTIONS else None
 
     def speak(self, key: str, lang: str, **facts) -> str:
         """Fill the template. If a model is available, let it polish the wording without changing facts."""
