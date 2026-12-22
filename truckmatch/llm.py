@@ -257,10 +257,10 @@ T["voice"] = dict(T["hinglish"], **{
     "q_payment_advance": "अस्सी परसेंट एडवांस, बाकी माल पहुँचने पर। {open_q}",
     "q_payment_days": "पेमेंट {days} दिन में मिलेगा। {open_q}",
     "q_more": "जी। {truck} गाड़ी चाहिए, {weight} टन माल है। {date} को लोडिंग। भाड़ा {price}। {open_q}",
-    "q_who": "मैं तेज़ सेतु से बोल रही हूँ, लोड के लिए कॉल किया है। {origin} से {dest} का लोड है, "
+    "q_who": "जी, मैं तेज़ सेतु हूँ, आपकी ट्रक बुकिंग असिस्टेंट। {origin} से {dest} का लोड है, "
              "भाड़ा {price}। {open_q}",
     "q_purpose": "जी, हम ट्रक के लिए लोड देते हैं। {origin} से {dest} का लोड है, भाड़ा {price}। {open_q}",
-    "q_machine": "जी, मैं तेज़ सेतु का कंप्यूटर सहायक हूँ। {origin} से {dest} का लोड है, भाड़ा {price}। {open_q}",
+    "q_machine": "जी, मैं तेज़ सेतु हूँ, आपकी ट्रक बुकिंग असिस्टेंट। {origin} से {dest} का लोड है, भाड़ा {price}। {open_q}",
     # Not in the load record, or needs the business's own answer (commission, where the number came from...).
     "q_agent_will_tell": "ये जानकारी हमारा एजेंट कॉल करके बताएगा। {open_q}",
     # These end the call politely.
@@ -382,6 +382,49 @@ class LLM:
             log.warning("question matching failed: %s", e)
             return None
         return found if found in _QUESTIONS else None
+
+    def chat_answer(self, question: str, data: str, history: list | None = None) -> str:
+        """Answer a chat question from the user's own deal data (JSON text). "" if unsure or the model is off.
+        Explains only: it has no price band and cannot change a deal. The caller checks every number in the reply."""
+        if not self.online:
+            return ""
+        past = "".join(f"User: {q}\nYou: {a}\n" for q, a in (history or []))
+        prompt = ("You are the chat assistant of TruckMatch, a freight booking service in India. Answer in the "
+                  "language the user wrote (English, Hindi or Hinglish), in at most 2 short sentences.\n"
+                  "STRICT RULES:\n"
+                  "- Say only what the FACTS say, in the same meaning. Add nothing: no history, no guesses, no "
+                  "advice, no promises, no 'we will contact trucks', no prices that are not in the FACTS.\n"
+                  "- Never agree to a price, negotiate, or book anything.\n"
+                  "- If the FACTS do not answer the question, reply exactly: UNKNOWN\n"
+                  "- To post a load the user writes e.g. 'Need truck Mumbai to Delhi 12 ton container tomorrow'.\n\n"
+                  "Example. FACTS: The user's load L-1: Pune to Chennai, 12 tonnes, container truck, pickup 23 Dec 2026. "
+                  "Status: looking for a truck, none booked yet. Agreed price: none yet.\n"
+                  "User: status kya hai?\nYou: Aapka Pune se Chennai ka 12 tonnes ka load abhi truck dhoondh raha hai, "
+                  "abhi koi truck book nahi hua.\n\n"
+                  f"FACTS:\n{data}\n\n{past}User: {question}\nYou:")
+        out = self._ask(prompt, timeout=float(os.environ.get("CHAT_TIMEOUT", 15))).strip()
+        out = re.sub(r"<think>.*?</think>", "", out, flags=re.S).strip()
+        out = " ".join(re.split(r"(?<=[.!?।])\s+", out)[:2])           # a small model rambles: keep two sentences
+        return "" if not out or "UNKNOWN" in out.upper() else out
+
+    def small_talk(self, text: str, history: list | None = None) -> str:
+        """A short friendly reply to a message that is not a load, a truck or a question about a deal ("hi", "thanks").
+        It promises nothing and quotes no prices. "" if the model is off or fails."""
+        if not self.online:
+            return ""
+        past = "".join(f"User: {q}\nYou: {a}\n" for q, a in (history or []))
+        prompt = ("You are the chat assistant of TruckMatch (Tez Setu), a truck booking service in India. The user's "
+                  "message is not a load or truck posting. Reply in 1-2 short, friendly sentences, in the language the "
+                  "user wrote (English, Hindi or Hinglish).\n"
+                  "- If it is a greeting, greet back and say you can book a truck for their load, or find a load for "
+                  "their empty truck. Show this example: 'Need truck Mumbai to Delhi 12 ton container tomorrow'.\n"
+                  "- If it is thanks or goodbye, answer in a few words.\n"
+                  "- If it is about something else, say politely that you only help with trucks and loads.\n"
+                  "- Never state prices, rates, numbers, dates or promises, and never agree to or book anything.\n\n"
+                  f"{past}User: {text}\nYou:")
+        out = self._ask(prompt, timeout=float(os.environ.get("CHAT_TIMEOUT", 15))).strip()
+        out = re.sub(r"<think>.*?</think>", "", out, flags=re.S).strip()
+        return " ".join(re.split(r"(?<=[.!?।])\s+", out)[:2])
 
     def speak(self, key: str, lang: str, **facts) -> str:
         """Fill the template. If a model is available, let it polish the wording without changing facts."""

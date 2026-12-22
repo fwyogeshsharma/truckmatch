@@ -38,6 +38,8 @@ from .llm import detect_language
 from .matcher import Matcher
 from .ratings import add_rating, get_average, get_ratings
 from .users import register as reg_user, authenticate, trial_status
+from .rewrite import LOADISH, cities_in, reparse
+from .chat_answer import answer as chat_answer, is_question
 from .calls import CallQueue, call_numbers, command_of, listed_trucks
 from .ws import ConnectionManager
 
@@ -139,6 +141,18 @@ def _handle_feedback(phone: str, text: str) -> dict | None:
 
 # ------------------------------------------------------------------ text handler
 
+def _parse(text: str, sender: str):
+    """parse_message, then (if the rules found no posting) the model rewrites it in words the parser knows."""
+    kind, rec, issue = parse_message(text, sender)
+    if rec is None and issue is None or (issue and kind == "load"):
+        k2, r2, i2 = reparse(co.llm, text, sender)
+        if r2 is not None:
+            return k2, r2, None
+        if rec is None and issue is None and cities_in(text) >= 2 and any(w in text.lower() for w in LOADISH):
+            return "load", None, {"source": "text", "text": text[:120], "problems": ["weight missing"]}
+    return kind, rec, issue
+
+
 def _handle_text(phone: str, text: str, name: str = ""):
     phone = parse_phone(phone)
     # Check for feedback first
@@ -149,7 +163,11 @@ def _handle_text(phone: str, text: str, name: str = ""):
     co.inbound(phone, text)
     if len(co.outbox) == before:
         # Not part of a live conversation: maybe a new requirement or an empty truck.
-        kind, rec, issue = parse_message(text, name or phone)
+        kind, rec, issue = _parse(text, name or phone)
+        if rec is None and (kind is None or is_question(text)):
+            reply = chat_answer(co, phone, text)         # a question about the user's own deals: the model explains
+            if reply:
+                return {"understood": True, "answer": reply, "sent": _deliver()}
         if rec is not None:
             rec.phone = rec.phone or phone
             if kind == "load":
@@ -173,7 +191,12 @@ async def _handle_text_ws(phone: str, text: str, name: str = ""):
     before = len(co.outbox)
     co.inbound(phone, text)
     if len(co.outbox) == before:
-        kind, rec, issue = parse_message(text, name or phone)
+        kind, rec, issue = await asyncio.to_thread(_parse, text, name or phone)
+        if rec is None and (kind is None or is_question(text)):
+            reply = await asyncio.to_thread(chat_answer, co, phone, text)   # explains from the user's own deals
+            if reply:
+                await _tell(phone, reply)
+                return {"understood": True, "sent": []}
         if rec is not None:
             rec.phone = rec.phone or phone
             if kind == "load":
