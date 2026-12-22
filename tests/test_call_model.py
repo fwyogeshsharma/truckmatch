@@ -111,3 +111,11 @@ def test_what_and_how_much_is_the_load():
     assert said.startswith("बारह टन का लोड है, पुणे से चेन्नई") and "एजेंट" in said and "भाड़ा" not in said
     f = spoken_facts({"material": "Paper  Rolls", "weight": 12, "origin": "Pune", "dest": "Chennai", "open_q": ""})
     assert T["voice"]["q_load"].format(**f).strip() == "पेपर रोल का लोड है, बारह टन। पुणे से चेन्नई ले जाना है।"
+
+
+def test_no_or_not_free_says_we_will_call_again_and_ends():
+    for line in ("नहीं", "no", "आज नहीं", "आज नहीं हो पाएगा", "कल से गाड़ी खाली होगी", "गाड़ी लोड है", "अगले हफ्ते फ्री होगी"):
+        b, _, said = _call([line])
+        assert said[-1] == "ठीक है सर, हम आपको फिर कभी कॉल करेंगे। धन्यवाद।" and b.ending, line
+    b, _, said = _call(["गाड़ी कब खाली होगी"])                              # a question, not "my truck is busy"
+    assert "फिर कभी" not in said[-1]

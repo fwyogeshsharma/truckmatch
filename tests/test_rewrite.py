@@ -57,3 +57,19 @@ def test_end_to_end_with_a_fake_model():
     assert rec.notes == T                                                   # the user's own words are kept
     assert reparse(Say('{"kind":"load","origin":"jaipur","destination":"kanpur","weight_tonnes":99}'), T) == (None, None, None)
     assert reparse(Say("not json"), T) == (None, None, None)
+
+
+def test_a_load_provider_is_never_turned_into_an_empty_truck(monkeypatch):
+    """Qwen read "need truck mumbai to delhi" as an empty truck at Mumbai (22 Dec): it must stay a load."""
+    import truckmatch.api as api
+
+    class Qwen:
+        online, local = True, True
+
+        def _ask(self, prompt, as_json=False, timeout=None):
+            return '{"kind": "truck", "current_city": "mumbai", "going_to": "delhi", "capacity_tonnes": null}'
+    monkeypatch.setattr(api.co, "llm", Qwen())
+    kind, rec, issue = api._parse("need truck mumbai to delhi", "test")
+    assert kind == "load" and rec is None and issue["problems"] == ["weight missing"]
+    kind, rec, _ = api._parse("my truck is empty in pune", "test")          # a real empty truck still works
+    assert kind == "truck" and rec.current_city == "pune"

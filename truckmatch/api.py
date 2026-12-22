@@ -146,7 +146,9 @@ def _parse(text: str, sender: str):
     kind, rec, issue = parse_message(text, sender)
     if rec is None and issue is None or (issue and kind == "load"):
         k2, r2, i2 = reparse(co.llm, text, sender)
-        if r2 is not None:
+        # "need truck mumbai to delhi": the rules already know a load provider wrote it. The model may fill in a
+        # load, never turn it into an empty truck (that would offer him loads instead of calling truck owners).
+        if r2 is not None and (kind is None or k2 == kind):
             return k2, r2, None
         if rec is None and issue is None and cities_in(text) >= 2 and any(w in text.lower() for w in LOADISH):
             return "load", None, {"source": "text", "text": text[:120], "problems": ["weight missing"]}

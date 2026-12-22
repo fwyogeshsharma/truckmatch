@@ -225,7 +225,7 @@ T["voice"] = dict(T["hinglish"], **{
     "carrier_readback": "एक बार कन्फ़र्म कर दीजिए। {price}, पक्का? हाँ या नहीं बोलिए।",
     "carrier_confirmed": "बुकिंग पक्की हो गई। {origin} से {dest}, {price}। {date} को लोडिंग है। "
                          "आगे की जानकारी के लिए हमारा एजेंट आपको कॉल करेगा। धन्यवाद।",
-    "carrier_closed": "ठीक है, मैं आपको दूसरे किसी लोड के लिए संपर्क करूँगी। धन्यवाद।",
+    "carrier_closed": "ठीक है सर, हम आपको फिर कभी कॉल करेंगे। धन्यवाद।",
     # The price is fixed on calls: said when the owner asks for more (first time, then one last time).
     "carrier_fixed": "इस रूट का रेट {price} फ़िक्स है, इससे ज़्यादा नहीं हो पाएगा। कन्फ़र्म कीजिए।",
     "carrier_fixed_last": "जी, {price} ही फ़ाइनल रेट है। हाँ या नहीं बोलिए।",
@@ -264,13 +264,14 @@ T["voice"] = dict(T["hinglish"], **{
     # Not in the load record, or needs the business's own answer (commission, where the number came from...).
     "q_agent_will_tell": "ये जानकारी हमारा एजेंट कॉल करके बताएगा। {open_q}",
     # These end the call politely.
-    "end_busy": "ठीक है जी, हम बाद में कॉल करेंगे। धन्यवाद।",
+    "end_not_free": "ठीक है सर, हम आपको फिर कभी कॉल करेंगे। धन्यवाद।",
+    "end_busy": "ठीक है सर, हम बाद में कॉल करेंगे। धन्यवाद।",
     "end_wrong_number": "माफ़ कीजिए जी, गलत नंबर लग गया। धन्यवाद।",
-    "end_dont_call": "ठीक है जी, अब कॉल नहीं करेंगे। धन्यवाद।",
-    "end_human": "ठीक है जी, हमारा एजेंट आपको कॉल करेगा। धन्यवाद।",
+    "end_dont_call": "ठीक है सर, अब कॉल नहीं करेंगे। धन्यवाद।",
+    "end_human": "ठीक है सर, हमारा एजेंट आपको कॉल करेगा। धन्यवाद।",
     # Fallback steps when the reply was not understood (no apology, a narrower question each time).
     "nu_choice": "{price} में कन्फ़र्म कीजिए। हाँ या नहीं बोलिए।",
-    "nu_give_up": "ठीक है जी, हमारा एजेंट आपको कॉल करके पूरी बात बताएगा। धन्यवाद।",
+    "nu_give_up": "ठीक है सर, हमारा एजेंट आपको कॉल करके पूरी बात बताएगा। धन्यवाद।",
     "repeat_give_up": "लगता है आवाज़ साफ़ नहीं आ रही। मैं थोड़ी देर में फिर कॉल करती हूँ। धन्यवाद।",
     "voice_are_you_there": "हैलो, क्या आप मुझे सुन पा रहे हैं?",
     "voice_bye_silent": "लगता है आवाज़ नहीं आ रही। मैं बाद में फिर कॉल करती हूँ। धन्यवाद।",

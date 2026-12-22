@@ -24,12 +24,12 @@ def test_owner_asks_more_price_stays():
 def test_owner_asks_more_three_times_closes():
     co, deal, th, start, said = _talk(["सत्तर हज़ार लगेगा", "अस्सी हज़ार", "पचहत्तर हज़ार"])
     assert th.offer == start and th.state != "open" and deal.state != "booked"
-    assert "दूसरे किसी लोड" in said[-1]
+    assert "फिर कभी कॉल" in said[-1]
 
 
 def test_no_closes_politely():
     co, deal, th, start, said = _talk(["नहीं"])
-    assert th.state != "open" and "दूसरे किसी लोड" in said[-1]
+    assert th.state != "open" and "फिर कभी कॉल" in said[-1]
 
 
 def test_ok_after_hold_books_at_fixed_price():

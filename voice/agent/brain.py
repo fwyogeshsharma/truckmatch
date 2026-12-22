@@ -176,7 +176,8 @@ class TruckMatchBrain(FrameProcessor):
         if intent in ENDS_CALL:                           # busy / wrong number / don't call / wants a person
             self.call_result = {"busy": "call_back_later", "wrong_number": "wrong_number",
                                 "dont_call": "do_not_call", "human": "person_requested",
-                                "unreachable": "not_reachable"}[intent]
+                                "unreachable": "not_reachable",
+                                "not_free": "truck not free now, call again later"}[intent]
             if intent != "unreachable":                   # nobody to say goodbye to: it is a recording
                 await self._say(T["voice"][f"end_{intent}"], f"owner: {intent}")
             await self._hang_up(self.call_result)

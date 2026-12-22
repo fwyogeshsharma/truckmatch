@@ -111,7 +111,15 @@ QUESTIONS = [("number_source", NUMBER_SOURCE), ("truck", TRUCK), ("who", WHO), (
 UNREACHABLE = ["samay pashchat", "pashchat prayas", "number you have", "number you are", "not reachable", "subscriber",
                "समय पश्चात", "समय पश्चात्", "पश्चात प्रयास", "पुनः प्रयास", "नंबर यू", "नॉट रीचेबल", "सब्सक्राइबर",
                "कवरेज क्षेत्र", "नंबर पर आप कॉल", "आपके द्वारा डायल", "डायल किया गया"]
-ENDS_CALL = {"dont_call", "wrong_number", "human", "busy", "unreachable"}
+# The truck is not free now: on a trip, loaded, or free only later. Ends the call: "हम फिर कभी कॉल करेंगे".
+NOT_FREE = ["khali hogi", "khali hoga", "khali ho jayegi", "khali ho jaegi", "khali ho jayega", "kal khali", "free hogi",
+            "free hoga", "free ho jayegi", "gaadi load hai", "gadi load hai", "gaadi bhari", "gadi bhari", "chal rahi hai",
+            "trip pe", "trip par", "raste mein hai", "parso", "parson", "do din baad", "teen din baad", "agle hafte",
+            "next week",
+            "खाली होगी", "खाली होगा", "खाली हो जाएगी", "खाली हो जायेगी", "खाली हो जाएगा", "कल खाली", "फ्री होगी",
+            "फ्री होगा", "फ्री हो जाएगी", "गाडी लोड है", "गाडी भरी", "चल रही है", "ट्रिप पर", "ट्रिप पे",
+            "रास्ते में है", "परसों", "दो दिन बाद", "तीन दिन बाद", "अगले हफ्ते", "अगले सप्ताह", "नेक्स्ट वीक"]
+ENDS_CALL = {"dont_call", "wrong_number", "human", "busy", "unreachable", "not_free"}
 
 
 def _hit(low: str, raw: str, words: list[str]) -> bool:
@@ -122,7 +130,7 @@ def _hit(low: str, raw: str, words: list[str]) -> bool:
 def call_intent(text: str) -> str | None:
     """The owner's query, or None when it is a normal reply to the offer (yes / no / a price / unknown).
 
-    'repeat' 'stop' | 'dont_call' 'wrong_number' 'human' 'busy' (these end the call) | 'machine' 'number_source'
+    'repeat' 'stop' | 'dont_call' 'wrong_number' 'human' 'busy' 'not_free' (these end the call) | 'machine' 'number_source'
     'truck' 'truck_size' 'who' 'purpose' 'payment' 'commission' 'other_detail' 'weight' 'material' 'load' 'date' 'route' 'rate' 'more'
     """
     low, raw = normalize(text).strip(), text.lower()
@@ -145,6 +153,8 @@ def call_intent(text: str) -> str | None:
         return "human"
     if _hit(low, raw, MACHINE):
         return "machine"
+    if _hit(low, raw, NOT_FREE) and not _hit(low, raw, QWORD):
+        return "not_free"                                 # "कल से गाड़ी खाली होगी": not now, call again sometime
     asks = decision == "unclear" or _hit(low, raw, QWORD)   # "रेट ठीक है" is a yes; "रेट क्या है" is a question
     if asks and decision != "counter":
         # "कितने टन का ट्रक चाहिए": the size of the TRUCK, not the weight of the load (call 20261219, 14:30)
