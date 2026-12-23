@@ -361,6 +361,53 @@ def parse_feedback(text: str) -> tuple[int, str] | None:
 ROUTE = re.compile(r"([a-z][a-z .]{2,25}?)\s*(?:to|se|->|–|-|>)\s*([a-z][a-z .]{2,25})", re.I)
 WEIGHT = re.compile(r"(\d+(?:\.\d+)?)\s*(t|ton|tons|tonne|tonnes|mt|kg)\b", re.I)
 DATE_WORD = re.compile(r"\b(today|aaj|tomorrow|kal|tmrw|parso|\d{1,2}(?:st|nd|rd|th)?\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?)\b", re.I)
+# Goods named anywhere in a posting ("delhi to meerut 12 ton paint"). Longest first: "auto parts" before "parts".
+GOODS = sorted({
+    "paint", "paints", "steel", "iron", "furniture", "cement", "tiles", "marble", "granite", "bricks", "sand", "coal",
+    "rice", "wheat", "sugar", "grain", "dal", "pulses", "spices", "onion", "potato", "vegetables", "fruits", "milk",
+    "edible oil", "oil", "fmcg", "beverages", "bottles", "cartons", "pharma", "pharma cartons", "medicines", "medicine",
+    "chemicals", "fertilizer", "fertiliser", "seeds", "cattle feed", "paper", "paper rolls", "cardboard", "packaging",
+    "plastic", "plastic granules", "cables", "pipes", "machinery", "machine", "auto parts", "spare parts", "tyres",
+    "electronics", "appliances", "glass", "scrap", "timber", "wood", "plywood", "textiles", "textile", "garments",
+    "cotton", "yarn", "yarn bales", "solar panel", "solar panels", "building material", "sanitary", "ceramics",
+    "household", "household goods", "parcel", "parcels",
+}, key=len, reverse=True)
+_GOODS_KEY = re.compile(r"\b(?:material|maal|mal|goods|saman|samaan|item|items|commodity)\b\s*[:\-]?\s*([a-z][a-z ]{0,40})")
+_NOT_GOODS = {"ka", "ki", "ke", "hai", "he", "h", "hain", "ka", "load", "ton", "tons", "t", "mt", "kg", "truck", "gaadi",
+              "gadi", "chahiye", "chaiye", "need", "needed", "for", "the", "a", "of", "and", "with", "in", "to", "se",
+              "today", "aaj", "tomorrow", "kal", "tmrw", "parso", "is", "are", "bhejna", "jana", "le", "jaana"}
+# Truck words that name a type. Bare "truck" / "wheeler" do not: "need truck" says nothing about the body.
+TYPE_GIVEN = [w for _, ws in TRUCK_TYPE_WORDS for w in ws if w not in ("truck", "wheeler")]
+
+
+def find_material(text: str) -> str:
+    """The goods in a posting: after "material / maal / goods ..." (any goods), else a known goods name anywhere.
+    "paint ka maal hai" -> "paint"; "material paint kal" -> "paint"; nothing -> "general"."""
+    low = text.lower()
+    m = _GOODS_KEY.search(low)
+    if m:
+        words = []
+        for w in m.group(1).split():
+            if w in _NOT_GOODS or w in TYPE_GIVEN or DATE_WORD.fullmatch(w) or len(words) == 3:
+                break
+            words.append(w)
+        if words:
+            return " ".join(words)
+    return next((g for g in GOODS if re.search(rf"\b{re.escape(g)}\b", low)), "general")
+
+
+def missing_for_load(text: str, material: str | None = None) -> list[str]:
+    """What a load posted in the chat still needs, besides route and weight: truck type, loading date, goods."""
+    low, out = text.lower(), []
+    if not any(re.search(rf"\b{re.escape(w)}\b", low) for w in TYPE_GIVEN):
+        out.append("truck type missing")
+    if not DATE_WORD.search(text):
+        out.append("date missing")
+    if (material or find_material(text)) in ("general", ""):
+        out.append("goods missing")
+    return out
+
+
 MONEY = re.compile(r"(?:rate|budget|freight|rs\.?|₹|inr|offer)\s*[:\-]?\s*(\d[\d,]*(?:\.\d+)?\s*(?:k|lakh|lac)?)", re.I)
 
 
@@ -411,7 +458,7 @@ def parse_message(text: str, sender: str = "", ref: date | None = None):
             shipper_name=sender or "WhatsApp shipper", phone=phone, origin=origin, destination=dest,
             weight_tonnes=w, truck_type=ttype, pickup_date=d,
             budget_inr=parse_money(mm.group(1)) if mm else None,
-            material=(re.search(r"(?:material|maal|goods)\s*[:\-]?\s*([a-z ]{3,20})", low) or [None, "general"])[1].strip(),
+            material=find_material(text),
             notes=text[:200], source="whatsapp"), None
 
     # truck message

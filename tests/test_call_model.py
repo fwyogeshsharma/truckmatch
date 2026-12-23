@@ -95,9 +95,10 @@ def test_only_price_lines_ask_to_confirm():
         assert "कन्फ़र्म" not in said and said.endswith("।"), said
     assert _call(["ट्रक कौन सा चाहिए"])[2][-1] == "कंटेनर गाड़ी चाहिए।"
     assert _call(["भाड़ा कितना है"])[2][-1].endswith("कन्फ़र्म कीजिए।")
-    b, _, said = _call(["ट्रक कौन सा चाहिए", "हाँ"])                       # that "हाँ" only leads to the read-back
-    assert "पक्का?" in said[-1] and not b.outcome()["booked"]
-    said = _call(["हाँ चलेगा", "ट्रक कौन सा चाहिए"])[2][-1]                 # price being confirmed: ask it again
+    b, _, said = _call(["ट्रक कौन सा चाहिए", "हाँ"])                       # a clear yes books at once
+    assert b.outcome()["booked"] and "एजेंट आपको कॉल करेगा" in said[-1]
+    # a yes only the model heard is asked once ("पक्का?"); a question meanwhile repeats that question
+    said = _call(["अरे भाई गाड़ी तो लगा दूँगा मैं", "ट्रक कौन सा चाहिए"], decision="accept")[2][-1]
     assert said.endswith("हाँ या नहीं बोलिए।")
 
 
@@ -119,3 +120,26 @@ def test_no_or_not_free_says_we_will_call_again_and_ends():
         assert said[-1] == "ठीक है सर, हम आपको फिर कभी कॉल करेंगे। धन्यवाद।" and b.ending, line
     b, _, said = _call(["गाड़ी कब खाली होगी"])                              # a question, not "my truck is busy"
     assert "फिर कभी" not in said[-1]
+
+
+def test_one_question_on_a_call():
+    """The owner hears "कन्फ़र्म कीजिए" once: his clear yes, or his own lower figure, books straight away."""
+    for reply in ("हाँ", "हाँ जी ठीक है", "कन्फर्म", "पक्का"):
+        b, _, said = _call([reply])
+        assert b.outcome()["booked"] and len(said) == 1, (reply, said)      # straight to the booking line
+        assert "पक्का?" not in said[-1] and said[-1].endswith("आगे की जानकारी के लिए हमारा एजेंट आपको कॉल करेगा। धन्यवाद।")
+    b, _, said = _call(["साठ हजार में कर दूंगा"])                          # below our offer: booked at his figure
+    assert b.outcome()["booked"] and b.outcome()["price"] == 60000 and "साठ हज़ार" in said[-1]
+
+
+def test_owner_insists_on_the_goods():
+    """Goods not in the record: said once that our agent tells them; asked again, our agent will call and the call ends."""
+    for again in ("पहले माल बताओ क्या है", "माल क्या है", "pehle maal batao", "माल का नाम बताओ"):
+        b, _, said = _call(["लोड क्या है", again], material="general")
+        assert "माल क्या है, ये हमारा एजेंट कॉल करके बताएगा" in said[-2], said
+        assert said[-1] == "ठीक है सर, हमारा एजेंट आपको कॉल करेगा। धन्यवाद।" and b.ending and not b.outcome()["booked"]
+    for ask in ("एजेंट को कॉल करने को बोलो", "agent ko call karne ko bolo", "अपने एजेंट से कॉल करवाओ"):
+        b, _, said = _call([ask], material="general")
+        assert said[-1] == "ठीक है सर, हमारा एजेंट आपको कॉल करेगा। धन्यवाद।" and b.ending, ask
+    b, _, said = _call(["लोड क्या है", "माल क्या है"])                     # goods known (paint): just answered
+    assert said[-1].startswith("पेंट का माल है") and not b.ending

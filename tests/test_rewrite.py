@@ -70,6 +70,6 @@ def test_a_load_provider_is_never_turned_into_an_empty_truck(monkeypatch):
             return '{"kind": "truck", "current_city": "mumbai", "going_to": "delhi", "capacity_tonnes": null}'
     monkeypatch.setattr(api.co, "llm", Qwen())
     kind, rec, issue = api._parse("need truck mumbai to delhi", "test")
-    assert kind == "load" and rec is None and issue["problems"] == ["weight missing"]
+    assert kind == "load" and rec is None and issue["problems"][0] == "weight missing"
     kind, rec, _ = api._parse("my truck is empty in pune", "test")          # a real empty truck still works
     assert kind == "truck" and rec.current_city == "pune"

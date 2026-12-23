@@ -65,7 +65,8 @@ export function useChat(token: string) {
       } else if (data.type === "ack") {
         if (data.understood === false) {
           // Message wasn't understood — show the problems to the user
-          const problems = (data.problems || ["Message not understood"]).join(", ");
+          // The backend says what is missing and gives an example: show its lines as they are.
+          const problems = (data.problems || ["Message not understood"]).map((p: string) => `• ${p}`).join("\n");
           setMessages((prev) => [
             ...prev,
             {
@@ -73,7 +74,7 @@ export function useChat(token: string) {
               direction: "in",
               role: "system",
               ref: "",
-              text: `Sorry, I couldn't process that: ${problems}. Please try again with known city names and include the weight (e.g. "Need truck Mumbai to Delhi 12 ton container tomorrow").`,
+              text: `Sorry, I couldn't process that:\n${problems}`,
               at: new Date().toISOString(),
             },
           ]);

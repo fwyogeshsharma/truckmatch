@@ -226,3 +226,63 @@ def test_sounds_unfinished():
     for t in ["हाँ", "नहीं", "हाँ पक्का", "ठीक है", "पचपन हज़ार", "थोड़ा और बढ़ा दो", "उनसठ हज़ार नौ सौ",
               "डेढ़ लाख", "सवा लाख", "dedh lakh", "kar do", "48000", "हाँ ठीक है", "रुको"]:
         assert not u(t), t
+
+
+def test_goods_found_anywhere_in_the_posting():
+    from truckmatch.ingest import find_material
+    want = {"delhi to meerut 12 ton paint": "paint", "need truck delhi to meerut 12 ton steel tomorrow": "steel",
+            "need truck x to y 12 ton material: furniture": "furniture", "12 ton maal furniture": "furniture",
+            "delhi se meerut 12 ton paint ka maal hai": "paint", "material paint kal": "paint",
+            "12 ton goods auto parts open body": "auto parts", "need truck delhi to meerut 12 ton": "general"}
+    assert {t: find_material(t) for t in want} == want
+
+
+def _chat(monkeypatch):
+    """The app chat (WebSocket handler) for one load provider; returns say(text) -> what the chat showed."""
+    import asyncio
+    from truckmatch import api
+    told = []
+
+    async def tell(phone, text):
+        told.append(text)
+    monkeypatch.setattr(api, "_tell", tell)
+    monkeypatch.setattr(api.co, "deals", {})
+    monkeypatch.setattr(api, "_pending", {})
+    api.call_queue.clear()
+
+    def say(text):
+        r = asyncio.run(api._handle_text_ws("9822033445", text, "Apex"))
+        return told + [m["text"] for m in r.get("sent", [])] + r.get("problems", [])
+    return api, say
+
+
+def test_left_out_details_use_defaults_and_remind(monkeypatch):
+    api, say = _chat(monkeypatch)
+    shown = say("need truck delhi to meerut 12 ton")
+    L = next(iter(api.co.deals.values())).load
+    assert (L.truck_type, L.material) == ("open_body", "general")              # posted with the defaults
+    assert any("Not given: truck type (open body" in t and "loading date (today" in t and "goods (" in t for t in shown)
+    shown = say("call 9876543210")                                             # asked before calling, not called
+    assert len(api.call_queue) == 0 and any(t.startswith("Before calling:") for t in shown)
+    shown = say("container kal paint")                                         # details added: load updated, call goes
+    L = next(iter(api.co.deals.values())).load
+    assert (L.truck_type, L.material) == ("container", "paint") and L.pickup_date > date.today()
+    assert len(api.call_queue) == 1 and api.call_queue.take()["load"]["material"] == "paint"
+
+
+def test_ok_goes_ahead_with_the_defaults(monkeypatch):
+    api, say = _chat(monkeypatch)
+    say("need truck delhi to meerut 12 ton paint")
+    say("call 9876543210")
+    shown = say("ok go ahead")
+    assert any(t.startswith("OK, going ahead: truck type (open body") for t in shown)
+    item = api.call_queue.take()
+    assert item["load"]["truck_type"] == "open_body" and item["load"]["material"] == "paint"
+
+
+def test_full_posting_has_no_reminder_and_route_weight_still_required(monkeypatch):
+    api, say = _chat(monkeypatch)
+    shown = say("need truck delhi to meerut 12 ton open body tomorrow paint")
+    assert not any("Not given" in t for t in shown) and not api._pending
+    shown = say("need truck delhi to meerut")
+    assert shown[0].startswith("Weight is required") and any("open body will be used" in t for t in shown)

@@ -22,6 +22,7 @@ import asyncio
 import logging
 from datetime import datetime
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -39,6 +40,7 @@ from .matcher import Matcher
 from .ratings import add_rating, get_average, get_ratings
 from .users import register as reg_user, authenticate, trial_status
 from .rewrite import LOADISH, cities_in, reparse
+from .ingest import DATE_WORD, TYPE_GIVEN, find_material, missing_for_load, normalise_truck_type, parse_date
 from .chat_answer import answer as chat_answer, is_question
 from .calls import CallQueue, call_numbers, command_of, listed_trucks
 from .ws import ConnectionManager
@@ -142,6 +144,90 @@ def _handle_feedback(phone: str, text: str) -> dict | None:
 # ------------------------------------------------------------------ text handler
 
 def _parse(text: str, sender: str):
+    """A posting from the chat. A load needs route and weight. Truck type, date and goods may be left out (open body,
+    today, none): the user is reminded and asked again before calls go out (_remind_missing)."""
+    kind, rec, issue = _parse_any(text, sender)
+    if kind == "load" and issue and rec is None:             # route or weight missing: name the other gaps too
+        return kind, rec, {**issue, "problems": issue["problems"] + missing_for_load(text)}
+    return kind, rec, issue
+
+
+# ---------------------------------------------------------------- truck type, date, goods left out
+DEFAULT_SAID = {"truck type missing": "truck type (open body will be used)",
+                "date missing": "loading date (today will be used)",
+                "goods missing": "goods (the agent will tell owners that our team shares them)"}
+GO_AHEAD = ["ok", "okay", "go", "go ahead", "proceed", "continue", "no problem", "koi baat nahi", "chalo", "done",
+            "fine", "yes", "haan", "han", "theek hai", "thik hai", "sahi hai", "chalega"]
+_pending: dict[str, dict] = {}     # load provider's phone -> {"load_id", "missing": [...], "held": [call commands]}
+
+
+def _missing_note(missing: list[str]) -> str:
+    return ("Not given: " + "; ".join(DEFAULT_SAID[m] for m in missing) + ". Send them to add, e.g. 'container "
+            "tomorrow paint', or reply ok to go ahead like this. I will ask again before any call.")
+
+
+def _remind_missing(phone: str, text: str, deal) -> None:
+    """After a load is posted: note what was left out and remember it until the user adds it or says ok."""
+    missing = missing_for_load(text, deal.load.material)
+    if missing:
+        _pending[phone] = {"load_id": deal.load.load_id, "missing": missing, "held": []}
+        co._send(phone, "shipper", deal.load.load_id, _missing_note(missing), deal)
+    else:
+        _pending.pop(phone, None)
+
+
+def _says_go_ahead(text: str) -> bool:
+    low = " " + re.sub(r"[^a-z ]", " ", text.lower()) + " "
+    return any(f" {w} " in low for w in GO_AHEAD)
+
+
+def _details_in(text: str) -> dict:
+    """Truck type, date and goods named in a follow-up message ("container kal paint")."""
+    low, out = text.lower(), {}
+    if any(re.search(rf"\b{re.escape(w)}\b", low) for w in TYPE_GIVEN):
+        out["truck_type"] = normalise_truck_type(low)
+    m = DATE_WORD.search(text)
+    if m and parse_date(m.group(1)):
+        out["pickup_date"] = parse_date(m.group(1))
+    goods = find_material(text)
+    if goods != "general":
+        out["material"] = goods
+    return out
+
+
+def _complete_pending(phone: str, text: str) -> list[dict] | None:
+    """A reply to "Not given: ...". Details: the load is posted again with them (new price). "ok": the defaults stay.
+    Returns the call commands that were held back (to run now), or None if the message is not about this."""
+    p = _pending.get(phone)
+    if not p or p["load_id"] not in co.deals:
+        _pending.pop(phone, None)
+        return None
+    if cities_in(text) >= 2:                                # a new posting, not details for this one
+        return None
+    details = _details_in(text)
+    deal = co.deals[p["load_id"]]
+    if details:
+        L = deal.load
+        for k, v in details.items():
+            setattr(L, k, v)
+        p["missing"] = [m for m in p["missing"] if {"truck type missing": "truck_type", "date missing": "pickup_date",
+                                                     "goods missing": "material"}[m] not in details]
+        deal = co.post_load(L, lang=deal.lang)              # same load id: new price and truck list for the details
+        if p["missing"] and not _says_go_ahead(text):
+            co._send(phone, "shipper", L.load_id, "Added. " + _missing_note(p["missing"]), deal)
+            return []
+        co._send(phone, "shipper", L.load_id, "Added: " + ", ".join(
+            f"{L.truck_type.replace('_', ' ')}" if k == "truck_type" else L.pickup_date.strftime("%d %b")
+            if k == "pickup_date" else L.material for k in details) + ".", deal)
+    elif not _says_go_ahead(text):
+        return None
+    else:
+        co._send(phone, "shipper", deal.load.load_id, "OK, going ahead: " + "; ".join(
+            DEFAULT_SAID[m] for m in p["missing"]) + ".", deal)
+    return _pending.pop(phone)["held"]
+
+
+def _parse_any(text: str, sender: str):
     """parse_message, then (if the rules found no posting) the model rewrites it in words the parser knows."""
     kind, rec, issue = parse_message(text, sender)
     if rec is None and issue is None or (issue and kind == "load"):
@@ -153,6 +239,28 @@ def _parse(text: str, sender: str):
         if rec is None and issue is None and cities_in(text) >= 2 and any(w in text.lower() for w in LOADISH):
             return "load", None, {"source": "text", "text": text[:120], "problems": ["weight missing"]}
     return kind, rec, issue
+
+
+EXAMPLE_LOAD = "Need truck Delhi to Meerut 12 ton open body tomorrow paint"
+
+
+def _hints(problems: list[str]) -> list[str]:
+    """What the user is told for each missing part of a posting."""
+    out = []
+    for p in problems:
+        if "route" in p:
+            out.append("Could not resolve the origin/destination cities. Please mention both clearly, e.g. 'Lucknow to Noida'")
+        elif "weight" in p:
+            out.append("Weight is required for loads. Add it like '10 ton' or '8000 kg'")
+        elif p in DEFAULT_SAID:
+            out.append("Also not given: " + DEFAULT_SAID[p])
+        elif "location" in p:
+            out.append("Could not find the truck's current location. Please mention the city, e.g. 'at Bhiwandi'")
+        else:
+            out.append(p)
+    if any("weight" in p or "route" in p for p in problems):
+        out.append(f"Example: '{EXAMPLE_LOAD}'")
+    return out
 
 
 def _handle_text(phone: str, text: str, name: str = ""):
@@ -173,11 +281,11 @@ def _handle_text(phone: str, text: str, name: str = ""):
         if rec is not None:
             rec.phone = rec.phone or phone
             if kind == "load":
-                co.post_load(rec, lang=detect_language(text))
+                _remind_missing(phone, text, co.post_load(rec, lang=detect_language(text)))
             else:
                 co.retry_waiting([rec])
         elif issue:
-            return {"understood": False, "problems": issue["problems"]}
+            return {"understood": False, "problems": _hints(issue["problems"])}
     return {"understood": True, "sent": _deliver()}
 
 
@@ -190,6 +298,14 @@ async def _handle_text_ws(phone: str, text: str, name: str = ""):
     fb_result = _handle_feedback(phone, text)
     if fb_result is not None:
         return fb_result
+    held = _complete_pending(phone, text)               # before inbound: "container kal" is not a yes to the price
+    if held is not None:
+        if _says_go_ahead(text):
+            co.inbound(phone, text)                     # "ok" also approves the quoted price, as before
+        sent = await _deliver_and_push()
+        for t, command in held:                         # calls asked for before the details were settled
+            await _request_call(phone, t, command)
+        return {"understood": True, "sent": sent}
     before = len(co.outbox)
     co.inbound(phone, text)
     if len(co.outbox) == before:
@@ -202,27 +318,15 @@ async def _handle_text_ws(phone: str, text: str, name: str = ""):
         if rec is not None:
             rec.phone = rec.phone or phone
             if kind == "load":
-                co.post_load(rec, lang=detect_language(text))
+                _remind_missing(phone, text, co.post_load(rec, lang=detect_language(text)))
             else:
                 co.retry_waiting([rec])
         elif issue:
-            hints = []
-            for p in issue["problems"]:
-                if "route" in p:
-                    hints.append("Could not resolve the origin/destination cities. "
-                                 "Please mention both clearly, e.g. 'Lucknow to Noida'")
-                elif "weight" in p:
-                    hints.append("Weight is required for loads. Add it like '10 ton' or '8000 kg'")
-                elif "location" in p:
-                    hints.append("Could not find the truck's current location. "
-                                 "Please mention the city, e.g. 'at Bhiwandi'")
-                else:
-                    hints.append(p)
-            return {"understood": False, "problems": hints}
+            return {"understood": False, "problems": _hints(issue["problems"])}
         elif kind is None:
             return {"understood": False, "problems": [
                 "Could not identify a load or truck requirement. "
-                "Try something like 'Need truck Mumbai to Delhi 12 ton container' "
+                f"Try something like '{EXAMPLE_LOAD}' "
                 "or 'Gaadi khali 32ft at Bhiwandi'"]}
     sent = await _deliver_and_push()
     return {"understood": True, "sent": sent}
@@ -239,6 +343,12 @@ async def _request_call(phone: str, text: str, command: str) -> dict:
     done = {"understood": True, "sent": []}
     if command == "stop":
         await _tell(phone, f"Stopped: {call_queue.clear()} calls not made. A call already on goes on.")
+        return done
+    p = _pending.get(phone)
+    if p and p["load_id"] in co.deals:                  # truck type / date / goods not settled: ask first
+        p["held"].append((text, command))
+        await _tell(phone, "Before calling: " + "; ".join(DEFAULT_SAID[m] for m in p["missing"]) + ". Send them, "
+                           "or reply ok to call like this.")
         return done
     mine = [d for d in co.deals.values() if d.load.phone == phone]
     load = mine[-1].load.to_dict() if mine else None

@@ -232,8 +232,9 @@ class Coordinator:
         self._trace("understood", by="rules (classify_reply)", text=text, decision=decision, amount=ask)
         if decision == "unclear" and reading is None and self.llm.online:
             reading = self.llm.understand(text, "reply")
+        by_model = False
         if decision == "unclear" and reading:
-            j = reading
+            j, by_model = reading, True
             decision, ask = j.get("decision", "unclear"), j.get("amount_inr")
             self._trace("understood", by="LLM", decision=decision, amount=ask, raw=j)
             if self.llm.local and th.pending is not None and decision == "accept":
@@ -272,6 +273,19 @@ class Coordinator:
                         effect="treated as counter")
             decision = "counter"                        # "50 chalega" against our 45: he is asking 50, not agreeing to 45
         if FIXED_PRICE_VOICE and th.lang == "voice":
+            # One question on a call: the offer ends "कन्फ़र्म कीजिए". A yes the rules heard books at once, and so does
+            # the owner's own lower figure; our agent calls him back for the details. Only a yes guessed by the
+            # model is asked once more ("₹X, पक्का?"), because the model may never book.
+            if decision == "accept" and not by_model:
+                price = ask if ask and ask <= th.offer else th.offer
+                self._trace("rule", name="voice_yes", why="clear yes on a call", action=f"book {price:,.0f}")
+                self._book(deal, th, price)
+                return
+            if decision == "counter" and ask and ask <= th.offer and not by_model:
+                self._trace("rule", name="voice_lower_ask", why=f"owner asks {ask:,.0f} <= our offer {th.offer:,.0f}",
+                            action=f"book {ask:,.0f}")
+                self._book(deal, th, ask)
+                return
             if decision == "reject":                     # no: close politely, we call again for another load
                 self._trace("rule", name="fixed_price_no", why="owner said no; price is fixed on calls",
                             action="close politely")

@@ -35,6 +35,7 @@ class TruckMatchBrain(FrameProcessor):
         # owner silent. Each has its own steps; all go back to 0 when a reply is understood.
         self.repeats = 0
         self.not_understood = 0
+        self.goods_asked = 0                  # asked what the goods are while the load record has none
         self.last_reply = ""                  # the Coordinator's last line: tells which question is open
         self._warm: asyncio.Task | None = None
         self.call_result = None               # how the call ended, when it was not a booking / plain no
@@ -193,6 +194,13 @@ class TruckMatchBrain(FrameProcessor):
             return
         L = deal.load
         known = len((L.material or "").strip()) > 1 and L.material.strip().lower() not in ("general", "none", "na", "n/a")
+        if intent in ("material", "load") and not known:
+            self.goods_asked += 1
+            if self.goods_asked >= 2:                     # still wants the goods first: our agent calls him
+                self.call_result = "wants_goods_details"
+                await self._say(T["voice"]["end_human"], "owner wants the goods first; not in the load record")
+                await self._hang_up(self.call_result)
+                return
         key = {"route": "q_route", "weight": "q_weight", "truck": "q_truck", "truck_size": "q_truck_size", "date": "q_date", "rate": "q_rate",
                "more": "q_more", "who": "q_who", "purpose": "q_purpose", "machine": "q_machine",
                "material": "q_material" if known else "q_material_unknown",

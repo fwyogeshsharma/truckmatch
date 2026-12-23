@@ -33,7 +33,9 @@ WRONG_NUMBER = ["wrong number", "galat number", "galat nambar", "gaadi nahi hai"
                 "meri gaadi nahi", "रॉन्ग नंबर", "रांग नंबर", "गलत नंबर", "गाडी नहीं है", "ट्रक नहीं है",
                 "मेरी गाडी नहीं", "मेरा ट्रक नहीं"]
 HUMAN = ["aadmi se baat", "insaan se baat", "insan se baat", "agent se baat", "kisi se baat kara", "sir se baat",
-         "आदमी से बात", "इंसान से बात", "एजेंट से बात", "किसी से बात करा", "सर से बात"]
+         "agent ko call", "agent ko bol", "agent se call", "call karwao", "call karvao", "call karao",
+         "आदमी से बात", "इंसान से बात", "एजेंट से बात", "किसी से बात करा", "सर से बात",
+         "एजेंट को कॉल", "एजेंट को बोल", "एजेंट से कॉल", "कॉल करवाओ", "कॉल कराओ", "कॉल करवाइए"]
 BUSY = ["busy", "gaadi chala", "gadi chala", "driving", "baad mein", "baad me", "baadme", "time nahi", "shaam ko",
         "kal call", "kal phone", "phir call", "fir call", "later",
         "बिजी", "व्यस्त", "गाडी चला", "बाद में", "टाइम नहीं", "शाम को", "कल कॉल", "कल फोन", "फिर कॉल"]
@@ -67,7 +69,9 @@ WEIGHT = ["ton", "tonne", "wajan", "vajan", "wazan", "kitna maal", "kitna mal", 
 MATERIAL = ["kaun sa maal", "konsa maal", "कौन सा माल", "कौनसा माल", "maal kya", "mal kya", "kya maal", "kya mal", "material", "kya saman", "saman kya",
             "माल क्या", "क्या माल", "मटेरियल", "क्या सामान", "सामान क्या",
             "kis cheez ka", "kis chij ka", "load mein kya", "load me kya", "maal mein kya",
-            "किस चीज का", "किस चीज़ का", "लोड में क्या", "माल में क्या", "गाडी में क्या"]
+            "किस चीज का", "किस चीज़ का", "लोड में क्या", "माल में क्या", "गाडी में क्या",
+            "maal batao", "mal batao", "pehle maal", "pahle maal", "maal ka naam", "माल बताओ", "माल बताइए",
+            "पहले माल", "माल का नाम"]
 # "लोड" for the goods themselves. Checked after RATE: "लोड का कितना दोगे" / "कितने का लोड है" ask for the money.
 LOAD_WEIGHT = ["load kitna", "kitna load", "load kitni", "maal kitna", "mal kitna", "how much load", "how much is the load",
                "how heavy", "लोड कितना", "कितना लोड", "लोड कितनी", "माल कितना", "लोट कितना", "कितना लोट"]
