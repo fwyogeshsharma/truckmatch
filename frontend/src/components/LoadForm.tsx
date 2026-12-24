@@ -19,10 +19,12 @@ const today = () => {
 };
 
 // The load as fields: nothing to guess. Route and weight are required; the rest has defaults.
+const empty = (): LoadFormFields => ({
+  from: "", to: "", weight: "", truck_type: "open_body", date: today(), goods: "", budget: "", notes: "",
+});
+
 export default function LoadForm({ onSubmit, onClose }: Props) {
-  const [f, setF] = useState<LoadFormFields>({
-    from: "", to: "", weight: "", truck_type: "open_body", date: today(), goods: "", budget: "", notes: "",
-  });
+  const [f, setF] = useState<LoadFormFields>(empty);
   const set = (k: keyof LoadFormFields) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setF({ ...f, [k]: e.target.value });
   const ok = f.from.trim() && f.to.trim() && Number(f.weight) > 0;
@@ -65,6 +67,7 @@ export default function LoadForm({ onSubmit, onClose }: Props) {
           <textarea value={f.notes} onChange={set("notes")} rows={2} maxLength={300} placeholder="loading point, timing, anything else" />
         </label>
         <div className="form-actions">
+          <button type="button" className="secondary clear-form" onClick={() => setF(empty())}>Clear</button>
           <button type="button" className="secondary" onClick={onClose}>Cancel</button>
           <button type="submit" disabled={!ok}>Post load</button>
         </div>

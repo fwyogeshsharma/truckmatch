@@ -160,9 +160,38 @@ export function useChat(token: string) {
     add(chat, line(chat, "out", "user", "Repeat"));
   }, [add, newChat]);
 
+  // Clear: the lines go, the chat's load stays.
+  const clearChat = useCallback((chat: string) => {
+    wsRef.current?.send(JSON.stringify({ type: "clear", chat }));
+    setByChat((prev) => ({ ...prev, [chat]: [] }));
+  }, []);
+
+  // Delete: the chat and its load go; the next chat opens (or a new one if none is left).
+  const deleteChat = useCallback((chat: string) => {
+    wsRef.current?.send(JSON.stringify({ type: "delete", chat }));
+    setByChat((prev) => { const next = { ...prev }; delete next[chat]; return next; });
+    setChats((prev) => {
+      const left = prev.filter((c) => c.chat !== chat);
+      if (currentRef.current === chat) {
+        if (left.length) {
+          currentRef.current = left[0].chat;
+          setCurrent(left[0].chat);
+          askHistory(left[0].chat);
+        } else {
+          const c = newChatId();
+          loaded.current.add(c);
+          currentRef.current = c;
+          setCurrent(c);
+          return [{ chat: c, title: "New chat", load_id: null, state: null, price: null, route: null }];
+        }
+      }
+      return left;
+    });
+  }, [askHistory]);
+
   const messages = byChat[current] || [];
   const currentChat = chats.find((c) => c.chat === current) || null;
 
   return { chats, current, currentChat, messages, deals, connected, trialExpired, formAsked, send, sendForm, repeat,
-    newChat, openChat };
+    newChat, openChat, clearChat, deleteChat };
 }

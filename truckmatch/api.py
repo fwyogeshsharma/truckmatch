@@ -742,6 +742,33 @@ def _chat_list(phone: str) -> list[dict]:
     return out
 
 
+def clear_chat(phone: str, chat: str) -> None:
+    """The chat's lines and half-typed posting go; its load stays (the chat goes on with it)."""
+    ck = _ck(phone, chat)
+    _draft.pop(ck, None)
+    chat_record.archive(phone, chat, lines_only=True)
+    if _chat_deals(ck) or _pending.get(ck):
+        _save(ck)
+    else:
+        chat_record.archive(phone, chat)                    # nothing left in it: not listed any more
+
+
+def delete_chat(phone: str, chat: str) -> None:
+    """The chat goes, with its load and that load's waiting calls. A booked load is kept for the office."""
+    ck = _ck(phone, chat)
+    for d in _chat_deals(ck):
+        lid = d.load.load_id
+        _load_chat.pop(lid, None)
+        if d.state != "booked":
+            co.deals.pop(lid, None)
+            call_queue.drop_load(lid)
+            for tid in [t for t, l in co.truck_busy.items() if l == lid]:
+                co.truck_busy.pop(tid, None)
+    for store in (_chat_load, _draft, _pending):
+        store.pop(ck, None)
+    chat_record.archive(phone, chat)
+
+
 def restore() -> int:
     """After a restart: every chat's loads, half-typed posting and open details come back from logs/chats. The loads
     are priced again quietly (the user saw those messages before). Returns the loads restored."""
@@ -1009,6 +1036,10 @@ async def websocket_chat(ws: WebSocket, token: str = ""):
         while True:
             data = await ws.receive_json()
             kind, chat = data.get("type"), chat_record.safe_chat(data.get("chat"))
+            if kind in ("clear", "delete"):
+                (clear_chat if kind == "clear" else delete_chat)(phone, chat)
+                await ws.send_json({"type": "chats", "chats": _chat_list(phone)})
+                continue
             if kind == "history":                       # a chat opened: its saved lines
                 await ws.send_json({"type": "history", "chat": chat, "lines": chat_record.read_lines(phone, chat)})
                 continue

@@ -11,7 +11,7 @@ interface Props {
 
 export default function ChatWindow({ user }: Props) {
   const { chats, current, currentChat, messages, connected, trialExpired, formAsked, send, sendForm, repeat, newChat,
-    openChat } = useChat(user.token);
+    openChat, clearChat, deleteChat } = useChat(user.token);
   const [input, setInput] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [showList, setShowList] = useState(false);       // phones: the chat list opens over the chat
@@ -54,26 +54,43 @@ export default function ChatWindow({ user }: Props) {
         <div className="chat-topbar">
           <button className="chats-toggle" onClick={() => setShowList(!showList)}>☰ Chats</button>
           <span className="chat-topbar-title">{currentChat?.title || "New chat"}</span>
-          <button className="topbar-new" onClick={newChat}>+ New</button>
+          <button
+            className="topbar-btn"
+            disabled={!connected || messages.length === 0}
+            title="Remove this chat's messages. Its load stays."
+            onClick={() => window.confirm("Clear the messages of this chat? Its load stays.") && clearChat(current)}
+          >
+            Clear
+          </button>
+          <button
+            className="topbar-btn danger"
+            disabled={!connected}
+            title="Delete this chat and its load"
+            onClick={() => window.confirm(hasLoad
+              ? "Delete this chat and its load? Calls waiting for this load are cancelled too."
+              : "Delete this chat?") && deleteChat(current)}
+          >
+            Delete
+          </button>
         </div>
 
         <div className="chat-messages">
           {messages.length === 0 && (
             <div className="chat-empty">
-              <p>Welcome, {user.name}!</p>
+              <p>Namaste {user.name}! I'm Tez Setu, your truck booking assistant.</p>
               {shipper ? (
                 <div className="hint">
-                  <p>Each chat is for one load. Post it any way you like:</p>
-                  <div className="start-options">
-                    <button onClick={() => setShowForm(true)} disabled={!connected || trialExpired}>Fill a form</button>
-                    <button onClick={() => send("need truck")} disabled={!connected || trialExpired}>Step by step</button>
-                  </div>
-                  <p>or type it, e.g. "Need truck Delhi to Meerut 12 ton open body tomorrow paint".</p>
+                  <p className="hint-lead">What do you want to move today?</p>
+                  <p>Tell me from where to where and how many tons, e.g. "Delhi to Meerut 12 ton paint tomorrow".
+                    I'll give you today's market rate and find truck owners for it.</p>
+                  <p className="hint-small">Type "need truck" to go step by step, or "form" to fill a form.</p>
                 </div>
               ) : (
-                <p className="hint">
-                  Register your available truck to receive load offers. Share your vehicle details and location.
-                </p>
+                <div className="hint">
+                  <p className="hint-lead">Is your truck free today?</p>
+                  <p>Tell me your truck and where it is, e.g. "Gaadi khali MH 04 KL 7781 32ft at Bhiwandi".
+                    I'll send you loads going your way.</p>
+                </div>
               )}
             </div>
           )}

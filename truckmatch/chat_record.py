@@ -109,6 +109,20 @@ def load_all() -> list[tuple[str, str, dict]]:
     return out
 
 
+def archive(phone: str, chat: str, lines_only: bool = False) -> None:
+    """Clear (lines_only) or delete a chat: its files move to logs/chats/<phone>/deleted/, never erased."""
+    user, chat = DIR / _user(phone), safe_chat(chat)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    for ext in ((".jsonl",) if lines_only else (".jsonl", ".json")):
+        f = user / f"{chat}{ext}"
+        if f.exists():
+            try:
+                (user / "deleted").mkdir(parents=True, exist_ok=True)
+                f.replace(user / "deleted" / f"{chat}-{stamp}{ext}")
+            except OSError:
+                log.exception("chat file not moved: %s", f.name)
+
+
 def list_chats(phone: str) -> list[dict]:
     """The user's chats, newest first: chat id, title, when, and the id of its newest load."""
     out = []

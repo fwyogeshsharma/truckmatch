@@ -123,6 +123,12 @@ class CallQueue:
         n, self._items = len(self._items) - len(keep), keep
         return n
 
+    def drop_load(self, load_id: str) -> int:
+        """The waiting calls for one load (its chat was deleted). A call already on goes on."""
+        keep = [i for i in self._items if (i.get("load") or {}).get("load_id") != load_id]
+        n, self._items = len(self._items) - len(keep), keep
+        return n
+
     def clear(self) -> int:
         n, self._items = len(self._items), []
         return n
