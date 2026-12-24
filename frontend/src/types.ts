@@ -30,3 +30,25 @@ export interface Deal {
   band: [number, number, number];
   truck: string | null;
 }
+
+export interface ChatMeta {
+  chat: string;
+  title: string;
+  created?: string | null;
+  updated?: string | null;
+  load_id: string | null;
+  state: string | null;
+  price: number | null;
+  route: string | null;
+}
+
+export interface LoadFormFields {
+  from: string;
+  to: string;
+  weight: string;
+  truck_type: string;
+  date: string;
+  goods: string;
+  budget: string;
+  notes: string;
+}

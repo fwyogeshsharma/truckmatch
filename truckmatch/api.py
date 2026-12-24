@@ -19,8 +19,9 @@ Environment
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
-from datetime import datetime
+from datetime import date, datetime, timedelta
 import os
 import re
 import shutil
@@ -32,17 +33,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from .agents import Coordinator
+from .agents import Coordinator, Message
 from .cli import _load_models
-from .ingest import ingest, parse_message, parse_phone, parse_feedback
+from .ingest import _new_id, ingest, parse_message, parse_phone, parse_feedback
 from .llm import detect_language
 from .matcher import Matcher
 from .ratings import add_rating, get_average, get_ratings
 from .users import register as reg_user, authenticate, trial_status
 from .rewrite import LOADISH, cities_in, reparse
-from .ingest import DATE_WORD, TYPE_GIVEN, find_material, missing_for_load, normalise_truck_type, parse_date
+from . import chat_record
+from .ingest import DATE_WORD, TYPE_GIVEN, WEIGHT, parse_weight, find_material, missing_for_load, normalise_truck_type, parse_date
 from .chat_answer import answer as chat_answer, is_question
 from .calls import CallQueue, call_numbers, command_of, listed_trucks
+from .schemas import TRUCK_TYPES
 from .ws import ConnectionManager
 
 log = logging.getLogger("truckmatch")
@@ -96,7 +99,12 @@ async def _deliver_and_push():
                    headers={"Authorization": f"Bearer {token}"},
                    json={"messaging_product": "whatsapp", "to": m.to.lstrip("+"), "type": "text",
                          "text": {"body": m.text}}, timeout=15)
-    await manager.push_messages(messages)
+    for m in messages:                              # each message goes to the chat of its load
+        if m.to:
+            chat = _split(_load_chat[m.ref])[1] if m.ref in _load_chat else "main"
+            chat_record.write_line(m.to, chat, "system", m.text)
+            await manager.send_to(m.to, {"type": "message", "role": m.role, "ref": m.ref, "text": m.text,
+                                         "chat": chat, "at": m.at})
     return sent
 
 
@@ -152,13 +160,47 @@ def _parse(text: str, sender: str):
     return kind, rec, issue
 
 
+# ---------------------------------------------------------------- chats: one load per chat
+# Each chat of a user has the key "<phone>#<chat id>". The app makes a chat id for every "New chat"; WhatsApp and
+# /message have one chat, "main". A chat holds one load ("main" may hold several: the newest counts). Calls, changes
+# and questions in a chat are about that chat's load only.
+_chat_load: dict[str, str] = {}      # chat key -> its newest load id
+_load_chat: dict[str, str] = {}      # load id -> chat key
+
+
+def _ck(phone: str, chat: str = "main") -> str:
+    return f"{phone}#{chat_record.safe_chat(chat)}"
+
+
+def _split(ck: str) -> tuple[str, str]:
+    phone, _, chat = ck.partition("#")
+    return phone, chat or "main"
+
+
+def _chat_deal(ck: str):
+    return co.deals.get(_chat_load.get(ck, ""))
+
+
+def _chat_deals(ck: str) -> list:
+    return [d for d in co.deals.values() if _load_chat.get(d.load.load_id) == ck]
+
+
+def _link(ck: str, deal) -> None:
+    _chat_load[ck] = deal.load.load_id
+    _load_chat[deal.load.load_id] = ck
+
+
+def _route_of(L) -> str:
+    return f"{L.origin.title()} → {L.destination.title()}"
+
+
 # ---------------------------------------------------------------- truck type, date, goods left out
 DEFAULT_SAID = {"truck type missing": "truck type (open body will be used)",
                 "date missing": "loading date (today will be used)",
                 "goods missing": "goods (the agent will tell owners that our team shares them)"}
 GO_AHEAD = ["ok", "okay", "go", "go ahead", "proceed", "continue", "no problem", "koi baat nahi", "chalo", "done",
             "fine", "yes", "haan", "han", "theek hai", "thik hai", "sahi hai", "chalega"]
-_pending: dict[str, dict] = {}     # load provider's phone -> {"load_id", "missing": [...], "held": [call commands]}
+_pending: dict[str, dict] = {}     # chat key -> {"load_id", "missing": [...], "held": [call commands]}
 
 
 def _missing_note(missing: list[str]) -> str:
@@ -166,14 +208,14 @@ def _missing_note(missing: list[str]) -> str:
             "tomorrow paint', or reply ok to go ahead like this. I will ask again before any call.")
 
 
-def _remind_missing(phone: str, text: str, deal) -> None:
+def _remind_missing(ck: str, text: str, deal) -> None:
     """After a load is posted: note what was left out and remember it until the user adds it or says ok."""
     missing = missing_for_load(text, deal.load.material)
     if missing:
-        _pending[phone] = {"load_id": deal.load.load_id, "missing": missing, "held": []}
-        co._send(phone, "shipper", deal.load.load_id, _missing_note(missing), deal)
+        _pending[ck] = {"load_id": deal.load.load_id, "missing": missing, "held": []}
+        co._send(_split(ck)[0], "shipper", deal.load.load_id, _missing_note(missing), deal)
     else:
-        _pending.pop(phone, None)
+        _pending.pop(ck, None)
 
 
 def _says_go_ahead(text: str) -> bool:
@@ -181,50 +223,96 @@ def _says_go_ahead(text: str) -> bool:
     return any(f" {w} " in low for w in GO_AHEAD)
 
 
-def _details_in(text: str) -> dict:
-    """Truck type, date and goods named in a follow-up message ("container kal paint")."""
+CHANGE = re.compile(r"\b(change|changed|badlo|badal|badalna|instead|update|make it|kar do|kardo|karo|nahi|not)\b", re.I)
+
+
+def _details_in(text: str, sender: str = "") -> dict:
+    """Weight, truck type, date and goods named in a follow-up message ("container kal paint", "make it 14 ton").
+    The last value named wins: "kal nahi parso" is the day after tomorrow. A route only with a change word."""
     low, out = text.lower(), {}
+    weights = list(WEIGHT.finditer(text))
+    if weights and parse_weight(weights[-1].group(0)):
+        out["weight_tonnes"] = parse_weight(weights[-1].group(0))
     if any(re.search(rf"\b{re.escape(w)}\b", low) for w in TYPE_GIVEN):
         out["truck_type"] = normalise_truck_type(low)
-    m = DATE_WORD.search(text)
-    if m and parse_date(m.group(1)):
-        out["pickup_date"] = parse_date(m.group(1))
+    dates = [parse_date(m.group(1)) for m in DATE_WORD.finditer(text)]
+    if dates and dates[-1]:
+        out["pickup_date"] = dates[-1]
     goods = find_material(text)
     if goods != "general":
         out["material"] = goods
+    if CHANGE.search(text) and cities_in(text) and re.search(r"\b[a-z]{3,}\s+(?:to|se)\s+[a-z]{3,}", low):
+        low_text = WEIGHT.sub(" ", low)                       # "change route to delhi to agra": from the 1st city on
+        first = next((m.start() for m in re.finditer(r"[a-z]+", low_text) if cities_in(m.group(0))), 0)
+        _, rec, _ = parse_message("need truck " + low_text[first:] + " 1 ton", sender)
+        if rec is not None:
+            out["origin"], out["destination"] = rec.origin, rec.destination
     return out
 
 
-def _complete_pending(phone: str, text: str) -> list[dict] | None:
-    """A reply to "Not given: ...". Details: the load is posted again with them (new price). "ok": the defaults stay.
-    Returns the call commands that were held back (to run now), or None if the message is not about this."""
-    p = _pending.get(phone)
-    if not p or p["load_id"] not in co.deals:
-        _pending.pop(phone, None)
+SAID_AS = {"weight_tonnes": lambda L: f"{L.weight_tonnes:g} t", "truck_type": lambda L: L.truck_type.replace("_", " "),
+           "pickup_date": lambda L: L.pickup_date.strftime("%d %b"), "material": lambda L: L.material,
+           "origin": _route_of}
+
+
+def _open_load(ck: str):
+    """The chat's load if it can still change: not booked, not cancelled."""
+    d = _chat_deal(ck)
+    return d if d and d.state not in ("booked", "cancelled") else None
+
+
+def _repost(ck: str, deal, details: dict):
+    """The load again with the new details: same id, new price and truck list. An unchanged truck list is not sent
+    twice."""
+    L = deal.load
+    for k, v in details.items():
+        setattr(L, k, v)
+    shown, before = _last_list(ck), len(co.outbox)
+    deal = co.post_load(L, lang=deal.lang)
+    _link(ck, deal)
+    co.outbox[before:] = [m for m in co.outbox[before:] if m.text != shown]
+    return deal
+
+
+def _complete_pending(ck: str, text: str) -> list | None:
+    """A reply to "Not given: ...", or any change to the chat's load ("make it 14 ton"). Details: the load is posted
+    again with them (new price). "ok": the defaults stay. Returns the call commands that were held back (to run now),
+    or None if the message is not about this."""
+    phone = _split(ck)[0]
+    p = _pending.get(ck)
+    if p and p["load_id"] not in co.deals:
+        _pending.pop(ck, None)
+        p = None
+    if is_question(text) or _fresh_draft(ck):
         return None
-    if cities_in(text) >= 2:                                # a new posting, not details for this one
+    if cities_in(text) >= 2 and not CHANGE.search(text):   # a new posting, not details for this one
         return None
-    details = _details_in(text)
+    details = _details_in(text, phone)
+    if not p:                                              # no details asked for: still, any change to the open load
+        deal = _open_load(ck)
+        if not deal or not details or (re.search(r"\b(need|chahiye|required)\b", text.lower()) and not CHANGE.search(text)):
+            return None
+        deal = _repost(ck, deal, details)
+        co._send(phone, "shipper", deal.load.load_id, "Updated: " + ", ".join(SAID_AS[k](deal.load) for k in details
+                                                                              if k in SAID_AS) + ".", deal)
+        return []
     deal = co.deals[p["load_id"]]
     if details:
-        L = deal.load
-        for k, v in details.items():
-            setattr(L, k, v)
         p["missing"] = [m for m in p["missing"] if {"truck type missing": "truck_type", "date missing": "pickup_date",
                                                      "goods missing": "material"}[m] not in details]
-        deal = co.post_load(L, lang=deal.lang)              # same load id: new price and truck list for the details
+        deal = _repost(ck, deal, details)                   # same load id: new price and truck list for the details
+        L = deal.load
+        added = "Added: " + ", ".join(SAID_AS[k](L) for k in details if k in SAID_AS) + "."
         if p["missing"] and not _says_go_ahead(text):
-            co._send(phone, "shipper", L.load_id, "Added. " + _missing_note(p["missing"]), deal)
+            co._send(phone, "shipper", L.load_id, added + " " + _missing_note(p["missing"]), deal)
             return []
-        co._send(phone, "shipper", L.load_id, "Added: " + ", ".join(
-            f"{L.truck_type.replace('_', ' ')}" if k == "truck_type" else L.pickup_date.strftime("%d %b")
-            if k == "pickup_date" else L.material for k in details) + ".", deal)
+        co._send(phone, "shipper", L.load_id, added, deal)
     elif not _says_go_ahead(text):
         return None
     else:
         co._send(phone, "shipper", deal.load.load_id, "OK, going ahead: " + "; ".join(
             DEFAULT_SAID[m] for m in p["missing"]) + ".", deal)
-    return _pending.pop(phone)["held"]
+    return _pending.pop(ck)["held"]
 
 
 def _parse_any(text: str, sender: str):
@@ -242,6 +330,206 @@ def _parse_any(text: str, sender: str):
 
 
 EXAMPLE_LOAD = "Need truck Delhi to Meerut 12 ton open body tomorrow paint"
+
+
+# ---------------------------------------------------------------- a load posting sent in parts, or step by step
+# "mumbai to delhi", then "10 ton 26/12": no part is a load alone, so the parts are kept and joined. Each reply asks
+# for ONE missing thing. "need truck" with nothing else starts the step-by-step questions: from, to, tons, then truck
+# type, date and goods (each may be skipped). A load is posted as soon as route and weight are there (the step-by-step
+# one after its last question).
+DRAFT_MINUTES = 10                 # "main" (WhatsApp) only: an app chat is about one load, its parts never go stale
+_draft: dict[str, dict] = {}       # chat key -> {"text", "from", "to", "goods", "ask", "guided", "asked", "at"}
+_EMPTY_TRUCK = re.compile(r"\b(khali|khaali|empty|available)\b", re.I)
+_LIST_ASK = re.compile(r"\b(numbers?|nambar|list|contacts?|owners?)\b", re.I)
+GUIDE_START = re.compile(r"^\s*(i\s+)?(need\s+(a\s+)?truck|truck\s+chahiye|gaadi\s+chahiye|gadi\s+chahiye|"
+                         r"new\s+load|post\s+(a\s+)?load|load\s+post(\s+karna\s+hai)?|guide\s+me|step\s+by\s+step|"
+                         r"start)\W*$", re.I)
+SKIP = re.compile(r"\b(skip|pata nahi|nahi pata|koi bhi|any|none|no|nahi|chhodo|chodo|later|baad mein)\b", re.I)
+STEPS = ["from", "to", "weight", "type", "date", "goods"]
+ASK = {"from": "Where from? (Kahan se?) e.g. Mumbai",
+       "to": "Where to? (Kahan tak?) e.g. Delhi",
+       "weight": "How many tons? (Kitna ton?) e.g. 10",
+       "type": "Truck type? open body / container / trailer / tanker / reefer / tipper / lcv. Say skip for open body.",
+       "date": "Loading date? today / tomorrow / 26/12. Say skip for today.",
+       "goods": "What goods? (Kya maal hai?) e.g. paint, steel. Say skip if not sure."}
+
+
+def _fresh_draft(ck: str) -> dict | None:
+    d = _draft.get(ck)
+    if d and _split(ck)[1] == "main" and datetime.now() - d["at"] > timedelta(minutes=DRAFT_MINUTES):
+        _draft.pop(ck, None)
+        return None
+    return d
+
+
+def _new_draft(text: str = "", guided: bool = False) -> dict:
+    return {"text": text, "from": "", "to": "", "goods": "", "ask": None, "guided": guided, "asked": [],
+            "at": datetime.now()}
+
+
+def _is_load_part(text: str, joining: bool) -> bool:
+    """Route, weight or "need truck"; with parts already kept, also a date, truck type or goods."""
+    low = text.lower()
+    if is_question(text) or _EMPTY_TRUCK.search(text):
+        return False
+    if cities_in(text) or WEIGHT.search(text) or any(re.search(rf"\b{w}\b", low) for w in LOADISH):
+        return True
+    return joining and bool(DATE_WORD.search(text) or any(re.search(rf"\b{re.escape(w)}\b", low) for w in TYPE_GIVEN)
+                            or find_material(text) != "general")
+
+
+def _without_replaced(kept: str, new: str) -> str:
+    """The kept parts minus what the new part names again: "10 ton" then "14 ton" keeps 14 only."""
+    if WEIGHT.search(new):
+        kept = WEIGHT.sub(" ", kept)
+    if DATE_WORD.search(new):
+        kept = DATE_WORD.sub(" ", kept)
+    return re.sub(r"\s+", " ", kept).strip()
+
+
+def _whole(d: dict) -> str:
+    """The draft as one posting the parser knows."""
+    route = f"{d['from']} to {d['to']}" if d["from"] and d["to"] else ""
+    text = re.sub(r"\s+", " ", f"{route} {d['text']}").strip()
+    return text if any(re.search(rf"\b{w}\b", text.lower()) for w in LOADISH) else f"need truck {text}".strip()
+
+
+def _place(text: str) -> str:
+    """A one-place answer ("Mumbai", "mumbai se", "from Pune"). Empty if it is not one."""
+    words = [w for w in re.findall(r"[a-z]+", text.lower()) if w not in ("se", "from", "to", "tak", "till", "city")]
+    return " ".join(words) if 0 < len(words) <= 3 and not re.search(r"\d", text) else ""
+
+
+def _take_answer(d: dict, text: str):
+    """The reply to the question asked. True: taken. False: not an answer (read it as a free part). None: ask again."""
+    ask, low = d["ask"], text.lower()
+    if ask in ("from", "to"):
+        if cities_in(text) >= 2 or re.search(r"\b(to|se)\b.*\b[a-z]{3,}", low) and len(low.split()) > 2:
+            return False
+        place = _place(text)
+        if not place:
+            return False
+        d[ask] = place
+        return True
+    if ask == "weight":
+        m = WEIGHT.search(text) or re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*", text)
+        if not m:
+            return False
+        d["text"] = _without_replaced(d["text"], text if WEIGHT.search(text) else "1 ton") + " " + (
+            text if WEIGHT.search(text) else f"{m.group(1)} ton")         # "10 ton 26/12": the date is kept too
+        return True
+    if SKIP.search(text) and not any(re.search(rf"\b{re.escape(w)}\b", low) for w in TYPE_GIVEN):
+        return True                                         # the default stays
+    if ask == "type":
+        if any(re.search(rf"\b{re.escape(w)}\b", low) for w in TYPE_GIVEN):
+            d["text"] += " " + normalise_truck_type(low).replace("_", " ")
+            return True
+        return None
+    if ask == "date":
+        if DATE_WORD.search(text) and parse_date(DATE_WORD.search(text).group(1)):
+            d["text"] = _without_replaced(d["text"], text) + " " + text
+            return True
+        return None
+    if ask == "goods":
+        goods = find_material(text)
+        d["goods"] = goods if goods != "general" else " ".join(re.findall(r"[a-z]+", low)[:3])
+        return bool(d["goods"]) or None
+    return False
+
+
+def _given(d: dict, step: str) -> bool:
+    whole = _whole(d).lower()
+    return {"type": lambda: any(re.search(rf"\b{re.escape(w)}\b", whole) for w in TYPE_GIVEN),
+            "date": lambda: bool(DATE_WORD.search(whole)),
+            "goods": lambda: bool(d["goods"]) or find_material(whole) != "general"}[step]()
+
+
+def _next_step(ck: str, d: dict, sender: str, again: bool = False):
+    """Ask the next missing thing, or return the posting when it is complete."""
+    whole = _whole(d)
+    kind, rec, issue = parse_message(whole, sender)
+    if rec is None and (d["text"] or d["from"]) and not (issue and "weight" in " ".join(issue.get("problems", []))):
+        kind, rec, issue = _parse(whole, sender)            # rules failed on the route: the model may still read it
+    problems = " ".join((issue or {}).get("problems", []))
+    if rec is None and "route" in problems and d["from"] and d["to"]:
+        bad = f"{d['from']} to {d['to']}"
+        d["from"] = d["to"] = ""
+        d["ask"] = "from"
+        return f"I could not find the route '{bad}'. Please send the city names again. " + ASK["from"]
+    step = None
+    if rec is None and ("route" in problems or not (cities_in(whole) or d["from"])):
+        step = "to" if d["from"] else "from"
+    elif rec is None:
+        step = "weight"
+    elif d["guided"]:
+        step = next((s for s in ("type", "date", "goods") if s not in d["asked"] and not _given(d, s)), None)
+    if step is None:
+        _draft.pop(ck, None)
+        if d["goods"]:
+            rec.material = d["goods"]
+        return whole, (kind, rec, issue), {"guided": d["guided"]}
+    if step in ("type", "date", "goods"):
+        d["asked"].append(step)
+    d["ask"], d["at"] = step, datetime.now()
+    _draft[ck] = d
+    if again:
+        return "Sorry, I did not get that. " + ASK[step]
+    if d["guided"]:
+        return f"Step {STEPS.index(step) + 1}/6: {ASK[step]}"
+    return f"Noted: '{whole}'. {ASK[step]}"
+
+
+def _posting_parts(ck: str, text: str, sender: str):
+    """A load posting coming in parts or step by step. Returns a question (str), (whole text, parse result, options)
+    when the posting is complete, or None when the message is not part of a load posting."""
+    phone, chat = _split(ck)
+    if chat != "main" and _chat_deal(ck):                  # this chat already has its load
+        return None
+    d = _fresh_draft(ck)
+    if GUIDE_START.match(text) and not (d and d["guided"]):
+        return _next_step(ck, _new_draft(guided=True), sender)
+    if d and d.get("ask") and not is_question(text):
+        taken = _take_answer(d, text)
+        if taken is None:
+            if d["ask"] in d["asked"]:
+                d["asked"].remove(d["ask"])
+            return _next_step(ck, d, sender, again=True)
+        if taken:
+            return _next_step(ck, d, sender)
+    joining = d is not None and not (cities_in(text) >= 2 and cities_in(_whole(d)) >= 2)   # a second route: new posting
+    if not _is_load_part(text, joining):
+        return None
+    if joining:
+        if cities_in(text) >= 2 or re.search(r"\b[a-z]{3,}\s+(?:to|se)\s+[a-z]{3,}", text.lower()):
+            d["from"] = d["to"] = ""                        # a route in words replaces one given step by step
+        d["text"] = f"{_without_replaced(d['text'], text)} {text}".strip()
+    else:
+        d = _new_draft(text)
+    return _next_step(ck, d, sender)
+
+
+def _last_list(ck: str) -> str | None:
+    """The newest message with truck owners' numbers in this chat."""
+    for d in reversed(_chat_deals(ck)):
+        for e in reversed(d.log):
+            if e.get("role") == "shipper" and e.get("dir") == "out" and listed_trucks(e["text"]):
+                return e["text"]
+    return None
+
+
+def _list_reply(ck: str, text: str) -> str | None:
+    """"truck owners numbers?": the list again, or why there is none. Any question while a posting is half done:
+    what is still missing (there is no price or truck to talk about yet)."""
+    d = _fresh_draft(ck)
+    asks_list = _LIST_ASK.search(text) and not cities_in(text) and not WEIGHT.search(text)
+    if not asks_list and not (d and is_question(text) and not cities_in(text) and not WEIGHT.search(text)):
+        return None
+    shown = _last_list(ck) if asks_list else None
+    if shown:
+        return shown
+    if d:
+        return (f"Your load is not posted yet. I have: '{_whole(d)}'. " + ASK.get(d.get("ask") or "", "")).strip()
+    return f"No load posted yet, so there are no numbers. Send one like '{EXAMPLE_LOAD}'."
 
 
 def _hints(problems: list[str]) -> list[str]:
@@ -263,63 +551,323 @@ def _hints(problems: list[str]) -> list[str]:
     return out
 
 
+def _post_load(ck: str, rec, text: str, lang: str, remind: bool = True):
+    """Post a load in this chat. A chat of the app holds one load: a second one is refused (str: what to tell)."""
+    phone, chat = _split(ck)
+    old = _chat_deal(ck)
+    if chat != "main" and old:
+        _draft.pop(ck, None)
+        return (f"This chat is for the {_route_of(old.load)} load. Tap + New chat to post another load, "
+                "or change this one, e.g. 'make it 14 ton'.")
+    rec.phone = rec.phone or phone
+    deal = co.post_load(rec, lang=lang)
+    _link(ck, deal)
+    if remind:
+        _remind_missing(ck, text, deal)
+    else:
+        _pending.pop(ck, None)
+    return deal
+
+
+def _inbound(ck: str, text: str):
+    """A reply in a live conversation of this chat: a truck owner's offer, or the load provider approving a quote."""
+    phone, chat = _split(ck)
+    for tid, t in co.trucks.items():
+        if t.phone == phone and tid in co.truck_busy:
+            return co.carrier_reply(tid, text)
+    mine = [d for d in _chat_deals(ck) if d.state in ("quoted", "need_approval")]
+    if mine:
+        return co.shipper_reply(mine[-1].load.load_id, text)
+    if chat == "main" and not _chat_deals(ck):              # loads from a file upload have no chat
+        return co.inbound(phone, text)
+    return None
+
+
+def _chat_answer(ck: str, text: str):
+    phone, chat = _split(ck)
+    return chat_answer(co, phone, text, load_ids=None if chat == "main" else [_chat_load.get(ck, "")])
+
+
+# ---------------------------------------------------------------- repeat a past load
+REPEAT = re.compile(r"^\s*(repeat|same as last( time)?|same load|same again|wahi load|wahi wala|phir se|dobara)\b", re.I)
+
+
+def _repeat(ck: str, text: str, load_id: str | None = None):
+    """A past load again, as a new load in this chat: same route, weight, truck type and goods; the date said, or today.
+    Returns a line for the user when it cannot."""
+    phone = _split(ck)[0]
+    src = co.deals.get(load_id) if load_id else None
+    if src is None:
+        mine = [d for d in co.deals.values() if d.load.phone == phone and _load_chat.get(d.load.load_id) != ck]
+        src = mine[-1] if mine else None
+    if src is None or src.load.phone != phone:
+        return "There is no earlier load to repeat. Post one like '" + EXAMPLE_LOAD + "'."
+    dates = [parse_date(m.group(1)) for m in DATE_WORD.finditer(text)]
+    L = dataclasses.replace(src.load, load_id=_new_id("L"),
+                            pickup_date=dates[-1] if dates and dates[-1] else date.today())
+    before = len(co.outbox)
+    r = _post_load(ck, L, text, src.lang, remind=False)
+    if isinstance(r, str):
+        return r
+    co.outbox.insert(before, Message(phone, "shipper", L.load_id, (
+        f"Repeated: {_route_of(L)}, {L.weight_tonnes:g} t, {L.truck_type.replace('_', ' ')}, "
+        f"{L.material if L.material != 'general' else 'goods not given'}, loading {L.pickup_date.strftime('%d %b')}. "
+        "Change anything, e.g. 'date kal kar do' or 'container'.")))
+    return None
+
+
+# ---------------------------------------------------------------- the load form
+# "form", "give form", "form do", "form bhejo": the app opens the form in this chat.
+FORM_ASK = re.compile(r"^\s*((please|pls|plz)\s+)?((give|send|show|open|fill)\s+(me\s+)?(the\s+|a\s+)?)?form"
+                      r"(\s+(do|dijiye|dedo|de do|bhejo|bhejiye|chahiye|kholo|dikhao|please|pls|plz|bharna hai|bharunga))?\W*$",
+                      re.I)
+
+
+async def _open_form(phone: str, chat: str) -> dict:
+    d = _chat_deal(_ck(phone, chat))
+    if chat != "main" and d:
+        await _tell(phone, f"This chat is for the {_route_of(d.load)} load. Tap + New chat to fill a form for "
+                           "another load.", chat)
+    else:
+        await _tell(phone, "Opening the form. Fill from, to and tons; the rest is optional.", chat)
+        await manager.send_to(phone, {"type": "open_form", "chat": chat})
+    return {"understood": True, "sent": []}
+
+def _form_line(f: dict) -> str:
+    parts = [f"{f.get('from', '')} → {f.get('to', '')}", f"{f.get('weight', '')} t", f.get("truck_type") or "open body",
+             f.get("date") or "today", f.get("goods") or "goods not given"]
+    if f.get("budget"):
+        parts.append(f"budget ₹{f['budget']}")
+    return "Form: " + ", ".join(str(p).replace("_", " ") for p in parts)
+
+
+def _form_load(f: dict, sender: str):
+    """A load from the form's fields. (load, None) or (None, problems)."""
+    origin, dest = str(f.get("from") or "").strip(), str(f.get("to") or "").strip()
+    try:
+        w = float(f.get("weight") or 0)
+    except (TypeError, ValueError):
+        w = 0
+    problems = ([] if origin and dest else ["route missing"]) + ([] if w > 0 else ["weight missing"])
+    if problems:
+        return None, problems
+    kind, rec, issue = _parse_any(f"need truck {origin} to {dest} {w:g} ton", sender)
+    if rec is None or kind != "load":
+        return None, (issue or {}).get("problems") or ["route not understood"]
+    rec.truck_type = f.get("truck_type") if f.get("truck_type") in TRUCK_TYPES else "open_body"
+    try:
+        rec.pickup_date = date.fromisoformat(str(f.get("date")))
+    except ValueError:
+        rec.pickup_date = date.today()
+    rec.material = re.sub(r"\s+", " ", str(f.get("goods") or "")).strip().lower()[:40] or "general"
+    try:
+        rec.budget_inr = float(f.get("budget")) if f.get("budget") and float(f.get("budget")) > 0 else None
+    except (TypeError, ValueError):
+        rec.budget_inr = None
+    rec.notes = str(f.get("notes") or "")[:300]
+    return rec, None
+
+
 def _handle_text(phone: str, text: str, name: str = ""):
+    """/message and WhatsApp: one chat, "main"."""
     phone = parse_phone(phone)
+    chat_record.write_line(phone, "main", "user", text)
+    result = _handle_sync(phone, text, name)
+    for line in [result.get("answer"), *(result.get("problems") or []), *(m["text"] for m in result.get("sent") or [])]:
+        if line:
+            chat_record.write_line(phone, "main", "system", line)
+    _save(_ck(phone))
+    return result
+
+
+def _handle_sync(phone: str, text: str, name: str = ""):
+    ck = _ck(phone)
     # Check for feedback first
     fb_result = _handle_feedback(phone, text)
     if fb_result is not None:
         return fb_result
     before = len(co.outbox)
-    co.inbound(phone, text)
+    _inbound(ck, text)
     if len(co.outbox) == before:
         # Not part of a live conversation: maybe a new requirement or an empty truck.
-        kind, rec, issue = _parse(text, name or phone)
+        listed = _list_reply(ck, text)
+        if listed:
+            return {"understood": True, "answer": listed, "sent": []}
+        step = _posting_parts(ck, text, name or phone)
+        if isinstance(step, str):
+            return {"understood": True, "answer": step, "sent": []}
+        opts = {}
+        if step:
+            text, (kind, rec, issue), opts = step
+        else:
+            kind, rec, issue = _parse(text, name or phone)
         if rec is None and (kind is None or is_question(text)):
-            reply = chat_answer(co, phone, text)         # a question about the user's own deals: the model explains
+            reply = _chat_answer(ck, text)               # a question about the user's own deals: the model explains
             if reply:
                 return {"understood": True, "answer": reply, "sent": _deliver()}
         if rec is not None:
-            rec.phone = rec.phone or phone
             if kind == "load":
-                _remind_missing(phone, text, co.post_load(rec, lang=detect_language(text)))
+                _post_load(ck, rec, text, detect_language(text), remind=not opts.get("guided"))
             else:
+                rec.phone = rec.phone or phone
                 co.retry_waiting([rec])
         elif issue:
             return {"understood": False, "problems": _hints(issue["problems"])}
     return {"understood": True, "sent": _deliver()}
 
 
-async def _handle_text_ws(phone: str, text: str, name: str = ""):
-    """Same as _handle_text but delivers via WebSocket too."""
-    phone = parse_phone(phone)
+def _title(ck: str) -> str:
+    d = _chat_deal(ck)
+    if d:
+        L = d.load
+        return f"{_route_of(L)}, {L.weight_tonnes:g} t"
+    dr = _draft.get(ck)
+    if dr and (dr["from"] or dr["text"]):
+        return re.sub(r"^need truck\s*", "", _whole(dr)).strip()[:40] or "New load"
+    return "New chat"
+
+
+def _save(ck: str) -> None:
+    phone, chat = _split(ck)
+    chat_record.save(phone, chat, _title(ck), _draft.get(ck), _pending.get(ck), _chat_deals(ck))
+
+
+def _chat_list(phone: str) -> list[dict]:
+    """The user's chats for the app's list, with each chat's load as it is now."""
+    out = []
+    for c in chat_record.list_chats(phone):
+        d = co.deals.get(c.get("load_id") or "")
+        out.append({**c, "state": d.state if d else None, "price": d.price if d else None,
+                    "route": _route_of(d.load) if d else None})
+    return out
+
+
+def restore() -> int:
+    """After a restart: every chat's loads, half-typed posting and open details come back from logs/chats. The loads
+    are priced again quietly (the user saw those messages before). Returns the loads restored."""
+    n = 0
+    for digits, chat, rec in chat_record.load_all():
+        ck = _ck("+" + digits, chat)
+        for item in rec.get("loads", []):
+            L = item["load"]
+            if L.load_id in co.deals:
+                continue
+            before = len(co.outbox)
+            deal = co.post_load(L, lang=item.get("lang"))
+            del co.outbox[before:]
+            if item.get("state") in ("booked", "cancelled"):
+                deal.state, deal.price, deal.booked_truck = item["state"], item.get("price"), item.get("booked_truck")
+            _link(ck, deal)
+            n += 1
+        if rec.get("draft"):
+            _draft[ck] = {**_new_draft(), **rec["draft"]}
+        p = rec.get("pending")
+        if p and p.get("load_id") in co.deals:
+            _pending[ck] = {**p, "held": [tuple(h) for h in p.get("held", [])]}
+    return n
+
+
+@app.on_event("startup")
+def _restore_on_start():
+    log.info("chat restored: %d load(s)", restore())
+
+
+async def _handle_text_ws(phone: str, text: str, name: str = "", chat: str = "main"):
+    """Same as _handle_text but delivers via WebSocket too. Every line is written down and the chat's state saved."""
+    phone, chat = parse_phone(phone), chat_record.safe_chat(chat)
+    chat_record.write_line(phone, chat, "user", text)
+    result = await _handle_ws(phone, chat, text, name)
+    for p in result.get("problems") or []:
+        chat_record.write_line(phone, chat, "system", p)
+    _save(_ck(phone, chat))
+    return result
+
+
+async def _handle_form_ws(phone: str, form: dict, name: str = "", chat: str = "main"):
+    """The load form: the fields are the load, nothing to guess."""
+    phone, chat = parse_phone(phone), chat_record.safe_chat(chat)
+    ck = _ck(phone, chat)
+    chat_record.write_line(phone, chat, "user", _form_line(form))
+    rec, problems = await asyncio.to_thread(_form_load, form, name or phone)
+    if rec is None:
+        result = {"understood": False, "problems": _hints(problems)}
+        for p in result["problems"]:
+            chat_record.write_line(phone, chat, "system", p)
+    else:
+        rec.phone = phone
+        r = _post_load(ck, rec, "", "en", remind=False)
+        if isinstance(r, str):
+            await _tell(phone, r, chat)
+        result = {"understood": True, "sent": await _deliver_and_push()}
+    _save(ck)
+    return result
+
+
+async def _handle_repeat_ws(phone: str, load_id: str, chat: str):
+    """The Repeat button of a past load: the same load again in a new chat."""
+    phone, chat = parse_phone(phone), chat_record.safe_chat(chat)
+    ck = _ck(phone, chat)
+    chat_record.write_line(phone, chat, "user", "Repeat")
+    said = _repeat(ck, "", load_id)
+    if said:
+        await _tell(phone, said, chat)
+    result = {"understood": True, "sent": await _deliver_and_push()}
+    _save(ck)
+    return result
+
+
+async def _handle_ws(phone: str, chat: str, text: str, name: str = ""):
+    ck = _ck(phone, chat)
     if command_of(text):                            # app chat only, never from WhatsApp or /message
-        return await _request_call(phone, text, command_of(text))
+        return await _request_call(ck, text, command_of(text))
     # Check for feedback first
     fb_result = _handle_feedback(phone, text)
     if fb_result is not None:
         return fb_result
-    held = _complete_pending(phone, text)               # before inbound: "container kal" is not a yes to the price
+    if FORM_ASK.match(text):
+        return await _open_form(phone, chat)
+    if REPEAT.match(text):
+        said = _repeat(ck, text)
+        if said:
+            await _tell(phone, said, chat)
+        return {"understood": True, "sent": await _deliver_and_push()}
+    held = _complete_pending(ck, text)              # before inbound: "container kal" is not a yes to the price
     if held is not None:
         if _says_go_ahead(text):
-            co.inbound(phone, text)                     # "ok" also approves the quoted price, as before
+            _inbound(ck, text)                      # "ok" also approves the quoted price, as before
         sent = await _deliver_and_push()
-        for t, command in held:                         # calls asked for before the details were settled
-            await _request_call(phone, t, command)
+        for t, command in held:                     # calls asked for before the details were settled
+            await _request_call(ck, t, command)
         return {"understood": True, "sent": sent}
     before = len(co.outbox)
-    co.inbound(phone, text)
+    _inbound(ck, text)
     if len(co.outbox) == before:
-        kind, rec, issue = await asyncio.to_thread(_parse, text, name or phone)
+        listed = _list_reply(ck, text)
+        if listed:
+            await _tell(phone, listed, chat)
+            return {"understood": True, "sent": []}
+        step = await asyncio.to_thread(_posting_parts, ck, text, name or phone)
+        if isinstance(step, str):                   # part of a load: kept, and the user is asked the next thing
+            await _tell(phone, step, chat)
+            return {"understood": True, "sent": []}
+        opts = {}
+        if step:
+            text, (kind, rec, issue), opts = step   # the parts joined: one whole posting
+        else:
+            kind, rec, issue = await asyncio.to_thread(_parse, text, name or phone)
         if rec is None and (kind is None or is_question(text)):
-            reply = await asyncio.to_thread(chat_answer, co, phone, text)   # explains from the user's own deals
+            reply = await asyncio.to_thread(_chat_answer, ck, text)   # explains from this chat's load
             if reply:
-                await _tell(phone, reply)
+                await _tell(phone, reply, chat)
                 return {"understood": True, "sent": []}
         if rec is not None:
-            rec.phone = rec.phone or phone
             if kind == "load":
-                _remind_missing(phone, text, co.post_load(rec, lang=detect_language(text)))
+                r = _post_load(ck, rec, text, detect_language(text), remind=not opts.get("guided"))
+                if isinstance(r, str):
+                    await _tell(phone, r, chat)
+                    return {"understood": True, "sent": []}
             else:
+                rec.phone = rec.phone or phone
                 co.retry_waiting([rec])
         elif issue:
             return {"understood": False, "problems": _hints(issue["problems"])}
@@ -334,48 +882,50 @@ async def _handle_text_ws(phone: str, text: str, name: str = ""):
 
 # ------------------------------------------------------------------ call <number> / call all
 
-async def _tell(phone: str, text: str):
-    await manager.send_to(phone, {"type": "message", "role": "system", "ref": "", "text": text,
+async def _tell(phone: str, text: str, chat: str = "main"):
+    chat_record.write_line(phone, chat, "system", text)
+    await manager.send_to(phone, {"type": "message", "role": "system", "ref": "", "text": text, "chat": chat,
                                   "at": datetime.now().isoformat()})
 
 
-async def _request_call(phone: str, text: str, command: str) -> dict:
+async def _request_call(ck: str, text: str, command: str) -> dict:
+    phone, chat = _split(ck)
     done = {"understood": True, "sent": []}
     if command == "stop":
-        await _tell(phone, f"Stopped: {call_queue.clear()} calls not made. A call already on goes on.")
+        await _tell(phone, f"Stopped: {call_queue.clear()} calls not made. A call already on goes on.", chat)
         return done
-    p = _pending.get(phone)
+    p = _pending.get(ck)
     if p and p["load_id"] in co.deals:                  # truck type / date / goods not settled: ask first
         p["held"].append((text, command))
         await _tell(phone, "Before calling: " + "; ".join(DEFAULT_SAID[m] for m in p["missing"]) + ". Send them, "
-                           "or reply ok to call like this.")
+                           "or reply ok to call like this.", chat)
         return done
-    mine = [d for d in co.deals.values() if d.load.phone == phone]
+    mine = _chat_deals(ck)
     load = mine[-1].load.to_dict() if mine else None
     if command == "one":
         numbers, bad = call_numbers(text)
         if bad:
-            await _tell(phone, "Not a complete mobile number, skipped: " + ", ".join(bad))
+            await _tell(phone, "Not a complete mobile number, skipped: " + ", ".join(bad), chat)
         if not numbers:
             await _tell(phone, "That is not a complete mobile number, so no call was requested. "
-                               "Example: call 9876543210  or  call 9876543210, 9123456780")
+                               "Example: call 9876543210  or  call 9876543210, 9123456780", chat)
             return done
         trucks = [{"number": n, "name": "", "truck_no": ""} for n in numbers]
     else:
         trucks, load = [], None
-        for d in reversed(mine):                    # the newest truck list sent to this person, and its load
+        for d in reversed(mine):                    # the newest truck list sent in this chat, and its load
             for e in reversed(d.log):
                 if e.get("role") == "shipper" and e.get("dir") == "out" and not trucks:
                     trucks, load = listed_trucks(e["text"]), d.load.to_dict()
         if not trucks:
-            await _tell(phone, "I have not sent you a list of trucks with phone numbers yet, so there is "
-                               "nobody to call.")
+            await _tell(phone, "I have not sent a list of trucks with phone numbers in this chat yet, so there is "
+                               "nobody to call.", chat)
             return done
-    waiting = call_queue.put([{**t, "load": load} for t in trucks], requester=phone)
+    waiting = call_queue.put([{**t, "load": load} for t in trucks], requester=ck)
     what = (f"{load['origin'].title()} → {load['destination'].title()}, {load['weight_tonnes']} t" if load
             else "the demo Pune → Chennai load (you have not posted a load)")
     await _tell(phone, f"{len(trucks)} call(s) saved for {what}: " + ", ".join(t["number"] for t in trucks)
-                + f". {waiting} waiting, called one by one. Type call stop to cancel.")
+                + f". {waiting} waiting, called one by one. Type call stop to cancel.", chat)
     return done
 
 
@@ -399,7 +949,8 @@ async def call_result(r: CallResult):
         text = f"{r.number} accepted at ₹{r.price or 0:,.0f}. {dropped} remaining call(s) cancelled."
     else:
         text = f"{r.number}: {r.result}. {len(call_queue)} call(s) left."
-    await _tell(call_queue.requester, text)
+    phone, chat = _split(call_queue.requester)
+    await _tell(phone, text, chat)
     return {"ok": True}
 
 
@@ -452,22 +1003,33 @@ async def websocket_chat(ws: WebSocket, token: str = ""):
             for d in co.deals.values()
             if d.load.phone == phone or any(t.truck.phone == phone for t in d.threads.values())
         ]
-        await ws.send_json({"type": "init", "user": user, "trial": trial, "deals": user_deals})
+        await ws.send_json({"type": "init", "user": user, "trial": trial, "deals": user_deals,
+                            "chats": _chat_list(phone)})
 
         while True:
             data = await ws.receive_json()
-            if data.get("type") == "message":
-                # Check trial
-                trial = trial_status(phone)
-                if not trial or not trial["active"]:
-                    await ws.send_json({"type": "error",
-                                        "text": "Your free trial has expired. Please upgrade to continue."})
-                    continue
-                text = data.get("text", "").strip()
+            kind, chat = data.get("type"), chat_record.safe_chat(data.get("chat"))
+            if kind == "history":                       # a chat opened: its saved lines
+                await ws.send_json({"type": "history", "chat": chat, "lines": chat_record.read_lines(phone, chat)})
+                continue
+            if kind not in ("message", "form", "repeat"):
+                continue
+            trial = trial_status(phone)
+            if not trial or not trial["active"]:
+                await ws.send_json({"type": "error", "chat": chat,
+                                    "text": "Your free trial has expired. Please upgrade to continue."})
+                continue
+            if kind == "message":
+                text = str(data.get("text", "")).strip()
                 if not text:
                     continue
-                result = await _handle_text_ws(phone, text, user["name"])
-                await ws.send_json({"type": "ack", **result})
+                result = await _handle_text_ws(phone, text, user["name"], chat)
+            elif kind == "form":
+                result = await _handle_form_ws(phone, data.get("load") or {}, user["name"], chat)
+            else:
+                result = await _handle_repeat_ws(phone, str(data.get("load_id") or ""), chat)
+            await ws.send_json({"type": "ack", "chat": chat, **result})
+            await ws.send_json({"type": "chats", "chats": _chat_list(phone)})
     except WebSocketDisconnect:
         manager.disconnect(phone)
     except Exception as e:

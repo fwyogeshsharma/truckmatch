@@ -33,16 +33,21 @@ def is_question(text: str) -> bool:
     return "?" in text or _hit(low, text.lower(), QWORD) or _hit(low, text.lower(), ["status", "update", "batao", "bata"])
 
 
-def build_context(co, phone: str) -> dict:
-    """Only what this user may see. Never band, ceiling, other owners' offers or the shipper's limit."""
+def build_context(co, phone: str, market: bool = False, load_ids: list[str] | None = None) -> dict:
+    """Only what this user may see. Never the ceiling, other owners' offers or the shipper's limit. market: the market
+    range of the user's own loads, for the fixed answers only (the quote already shows it); the model never gets it."""
     mine_load, mine_truck = [], []
     for d in co.deals.values():
         L = d.load
+        if load_ids is not None and L.load_id not in load_ids:    # an app chat: only that chat's load
+            continue
         base = {"route": f"{L.origin.title()} to {L.destination.title()}", "weight_tonnes": L.weight_tonnes,
                 "truck_type": L.truck_type, "material": L.material, "pickup_date": L.pickup_date.isoformat()}
         if L.phone == phone:
             booked = co.trucks.get(d.booked_truck) if d.booked_truck else None
             mine_load.append({**base, "load_id": L.load_id, "state": d.state, "agreed_price_inr": d.price,
+                              **({"market_rate_inr": [d.band[0], d.band[2]] if d.band and d.band[0] else None}
+                                 if market else {}),
                               "trucks_contacted": len(d.threads),
                               "booked_truck": {"owner": booked.owner_name, "phone": booked.phone} if booked else None,
                               "recent_messages": [e["text"] for e in d.log if e.get("role") == "shipper"][-LOG_LINES:]})
@@ -95,7 +100,8 @@ TOPICS = [
     ("date", ["kab", "date", "when", "pickup", "loading kab", "tarikh"]),
     ("material", ["material", "kya maal", "what goods", "kya saman", "saman kya"]),
     ("route", ["kahan se", "kahan tak jana", "route", "from where", "where from", "where to"]),
-    ("price", ["price", "rate", "bhada", "bhara", "kiraya", "paisa", "paise", "amount", "kitne mein", "kitne ka"]),
+    ("price", ["price", "rate", "bhada", "bhara", "kiraya", "paisa", "paise", "amount", "kitne mein", "kitne ka", "kitna lagega",
+               "lagega", "cost", "charges", "kitne ka padega", "kitna padega"]),
     ("status", ["status", "kahan tak", "update", "pahuncha", "kya hua", "progress", "book hua", "book hui", "booked", "mila", "mil gaya", "result"]),
 ]
 
@@ -103,6 +109,7 @@ LINES = {
     "en": {
         "status": "Your {route} load ({weight} t) is {state}.",
         "price_none": "No price has been agreed for your {route} load yet.",
+        "price_market": "No price agreed yet for your {route} load. The market rate now is {low} to {high}.",
         "price": "The agreed price for your {route} load is {price}.",
         "weight": "Your {route} load is {weight} tonnes.",
         "date": "Pickup for your {route} load is on {date}.",
@@ -124,6 +131,7 @@ LINES = {
     "hinglish": {
         "status": "Aapka {route} ka load ({weight} ton) abhi {state}.",
         "price_none": "Aapke {route} load ka abhi koi price tay nahi hua hai.",
+        "price_market": "Aapke {route} load ka price abhi tay nahi hua. Abhi market rate {low} se {high} hai.",
         "price": "Aapke {route} load ka tay hua price {price} hai.",
         "weight": "Aapka {route} load {weight} ton ka hai.",
         "date": "Aapke {route} load ki pickup {date} ko hai.",
@@ -182,7 +190,9 @@ def exact_answer(data: dict, text: str) -> str | None:
                  origin=d["route"].split(" to ")[0], dest=d["route"].split(" to ")[-1], price=price)
         for t in topics[:3]:
             if t == "price":
-                out.append(L["price" if price else "price_none"].format(**f))
+                m = d.get("market_rate_inr")
+                key = "price" if price else "price_market" if m else "price_none"
+                out.append(L[key].format(**f, low=f"₹{m[0]:,.0f}" if m else "", high=f"₹{m[1]:,.0f}" if m else ""))
             elif t == "material":
                 out.append(L["material" if (d["material"] or "").strip() else "material_none"].format(**f))
             elif t == "booked_truck":
@@ -212,6 +222,8 @@ def exact_answer(data: dict, text: str) -> str | None:
 ABOUT_DEALS = ["load", "truck", "gaadi", "gadi", "maal", "price", "rate", "bhada", "deal", "booking", "book", "status",
                "tonne", "ton", "pickup", "order", "trip", "driver", "owner", "payment", "advance", "fee", "commission",
                "लोड", "ट्रक", "गाडी", "माल", "भाड़ा", "भाडा", "रेट", "बुक", "स्टेटस"]
+# Small talk never posts or books anything, so it may not say it did ("Your Mumbai to Delhi load is scheduled").
+CLAIMS = re.compile(r"\b(scheduled|saved|posted|booked|confirmed|registered|your load is|your .{0,30} load)\b", re.I)
 LEAKS = ["facts", "strict rules", "my rules", "strictly", "as per my instructions", "my instructions", "i am an ai", "language model"]
 
 
@@ -259,18 +271,19 @@ def small_talk(co, phone: str, text: str) -> str:
     if not co.llm.online:
         return fixed
     reply = co.llm.small_talk(text, list(_history[phone]))
-    if not reply or any(w in reply.lower() for w in LEAKS) or not numbers_ok(reply, text, fixed):
-        return fixed                                   # a number or a leaked prompt word: use the fixed line
+    if not reply or any(w in reply.lower() for w in LEAKS) or not numbers_ok(reply, text, fixed) \
+            or CLAIMS.search(reply):
+        return fixed                                   # a number, a leaked prompt word or a made-up "load saved"
     _history[phone].append((text, reply))
     return reply
 
 
-def answer(co, phone: str, text: str) -> str | None:
-    data = build_context(co, phone)
+def answer(co, phone: str, text: str, load_ids: list[str] | None = None) -> str | None:
+    data = build_context(co, phone, load_ids=load_ids)
     ctx = json.dumps(data, ensure_ascii=False, default=str)      # also the allowed-numbers source
     facts = facts_text(data)
     past = list(_history[phone])
-    exact = exact_answer(data, text)
+    exact = exact_answer(build_context(co, phone, market=True, load_ids=load_ids), text)
     if exact:                                          # the common questions never reach the model
         _history[phone].append((text, exact))
         return exact

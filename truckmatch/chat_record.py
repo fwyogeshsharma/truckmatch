@@ -1,0 +1,124 @@
+"""Each user's chats, saved to files so a backend restart does not lose them. No database.
+
+  logs/chats/<phone>/<chat>.json     the chat's state: title, posting being typed, details still open, its load(s)
+  logs/chats/<phone>/<chat>.jsonl    every line of the chat, in and out, one JSON per line
+
+A chat holds one load. "main" is the one chat of WhatsApp and /message (it may hold several loads; the newest counts).
+logs/ is git-ignored: these files hold phone numbers and prices.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+from datetime import date, datetime
+from pathlib import Path
+
+from .schemas import Load
+
+log = logging.getLogger("truckmatch")
+DIR = Path(os.environ.get("TRUCKMATCH_CHAT_DIR", Path(__file__).resolve().parent.parent / "logs" / "chats"))
+KEEP_LOADS = 5            # loads kept per chat ("main" can have several)
+LIST_CHATS = 50           # chats shown in the app's list
+HISTORY_LINES = 300       # lines sent back when a chat is opened
+
+
+def _user(phone: str) -> str:
+    return "".join(c for c in phone if c.isdigit()) or "unknown"
+
+
+def safe_chat(chat: str | None) -> str:
+    """A chat id from the app, made safe as a file name."""
+    return re.sub(r"[^A-Za-z0-9_-]", "", str(chat or ""))[:40] or "main"
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def write_line(phone: str, chat: str, who: str, text: str) -> None:
+    """One chat line: who is "user" or "system"."""
+    try:
+        f = DIR / _user(phone) / f"{safe_chat(chat)}.jsonl"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        with f.open("a", encoding="utf-8") as out:
+            out.write(json.dumps({"at": _now(), "who": who, "text": text}, ensure_ascii=False) + "\n")
+    except OSError:
+        log.exception("chat line not saved")
+
+
+def read_lines(phone: str, chat: str, limit: int = HISTORY_LINES) -> list[dict]:
+    f = DIR / _user(phone) / f"{safe_chat(chat)}.jsonl"
+    try:
+        lines = f.read_text(encoding="utf-8").splitlines()[-limit:]
+    except OSError:
+        return []
+    out = []
+    for x in lines:
+        try:
+            out.append(json.loads(x))
+        except ValueError:
+            continue
+    return out
+
+
+def save(phone: str, chat: str, title: str, draft: dict | None, pending: dict | None, deals: list) -> None:
+    """The chat's state after a message. deals: the chat's Deal objects, oldest first."""
+    f = DIR / _user(phone) / f"{safe_chat(chat)}.json"
+    try:
+        old = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    except (OSError, ValueError):
+        old = {}
+    rec = {"chat": safe_chat(chat), "title": title, "created": old.get("created") or _now(), "updated": _now(),
+           "draft": {**draft, "at": draft["at"].isoformat()} if draft else None,
+           "pending": pending,
+           "loads": [{"load": d.load.to_dict(), "lang": d.lang, "state": d.state, "price": d.price,
+                      "booked_truck": d.booked_truck} for d in deals[-KEEP_LOADS:]]}
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(rec, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        tmp.replace(f)                                  # never a half-written file
+    except OSError:
+        log.exception("chat state not saved")
+
+
+def _read(f: Path) -> dict | None:
+    try:
+        rec = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        log.warning("chat state unreadable: %s", f)
+        return None
+    if rec.get("draft"):
+        rec["draft"]["at"] = datetime.fromisoformat(rec["draft"]["at"])
+    for item in rec.get("loads", []):
+        L = dict(item["load"])
+        L["pickup_date"] = date.fromisoformat(L["pickup_date"])
+        item["load"] = Load(**L)
+    return rec
+
+
+def load_all() -> list[tuple[str, str, dict]]:
+    """(phone digits, chat id, saved state) for every chat of every user."""
+    out = []
+    for f in sorted(DIR.glob("*/*.json")):
+        rec = _read(f)
+        if rec is not None:
+            out.append((f.parent.name, f.stem, rec))
+    return out
+
+
+def list_chats(phone: str) -> list[dict]:
+    """The user's chats, newest first: chat id, title, when, and the id of its newest load."""
+    out = []
+    for f in (DIR / _user(phone)).glob("*.json"):
+        try:
+            rec = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        loads = rec.get("loads") or []
+        out.append({"chat": f.stem, "title": rec.get("title") or "New chat", "created": rec.get("created"),
+                    "updated": rec.get("updated"), "load_id": loads[-1]["load"]["load_id"] if loads else None})
+    out.sort(key=lambda c: c.get("updated") or "", reverse=True)
+    return out[:LIST_CHATS]
