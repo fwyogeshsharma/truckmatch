@@ -348,7 +348,7 @@ SKIP = re.compile(r"\b(skip|pata nahi|nahi pata|koi bhi|any|none|no|nahi|chhodo|
 STEPS = ["from", "to", "weight", "type", "date", "goods"]
 ASK = {"from": "Where from? (Kahan se?) e.g. Mumbai",
        "to": "Where to? (Kahan tak?) e.g. Delhi",
-       "weight": "How many tons? (Kitna ton?) e.g. 10",
+       "weight": "How many tons of material do you have? (Kitne ton maal hai?) e.g. 10",
        "type": "Truck type? open body / container / trailer / tanker / reefer / tipper / lcv. Say skip for open body.",
        "date": "Loading date? today / tomorrow / 26/12. Say skip for today.",
        "goods": "What goods? (Kya maal hai?) e.g. paint, steel. Say skip if not sure."}
