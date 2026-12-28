@@ -4,6 +4,7 @@
     call <number>, <number>, <number>    several, one after another
     call all  /  call above              every "Ph:" number in the last truck list sent to you, one by one
     call stop                            drop the numbers not dialled yet
+    book <number>  /  book all           the second call: the company's terms are read, then a final yes books it
 
 The backend holds the requests; voice/agent/dial_watch.py takes them one at a time.
 """
@@ -20,6 +21,7 @@ _BETWEEN = re.compile(r"[,;/&\n]|\band\b|\baur\b", re.I)
 _ALL = re.compile(r"""^\s*call\s+["'“‘]?(all|(all\s+)?(of\s+)?(the\s+)?above)"""
                   r"""(\s+(the\s+)?(truck\s+)?(owners?|transporters?|trucks?|numbers?|list))?["'”’]?\s*$""", re.I)
 _STOP = re.compile(r"^\s*(call\s+stop|stop\s+call(s|ing)?)\s*$", re.I)
+_BOOK = re.compile(r"^\s*book\b", re.I)
 _LISTED = re.compile(r"Ph:\s*(?:\+?91)?([6-9]\d{9})(?!\d)")
 
 
@@ -41,7 +43,7 @@ def _mobile(part: str) -> str | None:
 
 def call_numbers(text: str) -> tuple[list[str], list[str]]:
     """'call 9876543210, 91234 56780' -> (complete numbers in the order typed, each once; parts that are not one)."""
-    m = _ONE.match(text)
+    m = _ONE.match(_BOOK.sub("call", text, count=1))
     good, bad = [], []
     for part in _BETWEEN.split(m.group(1)) if m else []:
         if not re.search(r"\d", part):
@@ -53,6 +55,14 @@ def call_numbers(text: str) -> tuple[list[str], list[str]]:
         else:
             bad.append(part.strip())
     return good, bad
+
+
+def book_command_of(text: str) -> str | None:
+    """'one' or 'all' for the second (booking) call: "book 9876543210", "book all". None for anything else."""
+    if not _BOOK.match(text):
+        return None
+    c = command_of(_BOOK.sub("call", text, count=1))
+    return c if c in ("one", "all") else None
 
 
 def listed_trucks(message: str) -> list[dict]:
@@ -70,9 +80,11 @@ def listed_trucks(message: str) -> list[dict]:
     return out
 
 
-def build_deal(load: dict, number: str, name: str = "", truck_no: str = ""):
-    """(Coordinator, truck_id) with the opening offer for this load waiting in the outbox, for one owner."""
-    from .agents import Coordinator
+def build_deal(load: dict, number: str, name: str = "", truck_no: str = "", stage: str = "call"):
+    """(Coordinator, truck_id) with the opening offer for this load waiting in the outbox, for one owner.
+    stage "book" is the second call: no offer; the opening is the company's terms, read in parts (see companies.py)."""
+    from . import companies
+    from .agents import Coordinator, Message
     from .schemas import Load, Truck
     L = Load(**{**load, "pickup_date": date.fromisoformat(load["pickup_date"])})
     truck = Truck("T1", "O1", name or "Sir", number, truck_no or "-",
@@ -81,6 +93,15 @@ def build_deal(load: dict, number: str, name: str = "", truck_no: str = ""):
     co.voice_phones.add(number)
     co.add_trucks([truck])
     co.post_load(L)
+    if stage == "book":
+        groups = companies.second_call_groups(L.company)
+        co.second_call = {"company": L.company, "groups": groups}
+        co.outbox = []
+        facts = dict(origin=L.origin.title(), dest=L.destination.title(), company=L.company)
+        first = ([co._say("book_open", "voice", **facts), f"{groups[0]} {co._say('book_ok', 'voice')}"] if groups
+                 else [co._say("book_open_plain", "voice", **facts) + " " + co._say("book_final_plain", "voice")])
+        co.outbox = [Message(number, "carrier", L.load_id, t.strip()) for t in first]
+        return co, "T1"
     co.shipper_reply(L.load_id, "ok")           # typing the call command is the shipper's go-ahead
     co.outbox = [m for m in co.outbox if m.role == "carrier"]
     if not co.outbox:
@@ -111,7 +132,7 @@ class CallQueue:
 
     @staticmethod
     def _key(i: dict) -> tuple:
-        return i["number"], (i.get("load") or {}).get("load_id"), i.get("requester")
+        return i["number"], (i.get("load") or {}).get("load_id"), i.get("requester"), i.get("stage", "call")
 
     def finished(self, booked: bool = False) -> int:
         """The call is over: the next number is wanted now. Booked: one load needs one truck, so the numbers waiting

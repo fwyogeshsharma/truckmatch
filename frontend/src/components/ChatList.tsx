@@ -1,4 +1,5 @@
 import type { ChatMeta } from "../types";
+import CompanyLogo from "./CompanyLogo";
 
 interface Props {
   chats: ChatMeta[];
@@ -33,10 +34,16 @@ export default function ChatList({ chats, current, onOpen, onNew, onRepeat }: Pr
           className={`chat-card ${c.chat === current ? "active" : ""} ${c.state ? `deal-${c.state}` : ""}`}
           onClick={() => onOpen(c.chat)}
         >
-          <div className="chat-card-title">{c.title}</div>
-          <div className="chat-card-meta">
-            <span>{c.state ? STATE_LABELS[c.state] || c.state : c.load_id ? "" : "No load yet"}</span>
-            {c.price ? <span className="chat-card-price">₹{c.price.toLocaleString("en-IN")}</span> : null}
+          <div className="chat-card-row">
+            <div className="logo-slot"><CompanyLogo company={c.company} /></div>
+            <div className="chat-card-body">
+              <div className="chat-card-title">{c.company ? c.title.replace(` · ${c.company}`, "") : c.title}</div>
+              {c.company && <div className="chat-card-company">{c.company}</div>}
+              <div className="chat-card-meta">
+                <span>{c.state ? STATE_LABELS[c.state] || c.state : c.load_id ? "" : "No load yet"}</span>
+                {c.price ? <span className="chat-card-price">₹{c.price.toLocaleString("en-IN")}</span> : null}
+              </div>
+            </div>
           </div>
           {c.load_id && (
             <button

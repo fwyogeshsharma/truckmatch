@@ -25,10 +25,12 @@ export function useAuth() {
     setUser(u);
   }, []);
 
+  const update = useCallback((u: User) => setUser((old) => ({ ...old, ...u, token: old?.token ?? u.token })), []);
+
   const logout = useCallback(() => {
     localStorage.removeItem(TOKEN_KEY);
     setUser(null);
   }, []);
 
-  return { user, loading, login, logout };
+  return { user, loading, login, logout, update };
 }

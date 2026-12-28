@@ -6,7 +6,7 @@ import TrialBanner from "./components/TrialBanner";
 import "./index.css";
 
 export default function App() {
-  const { user, loading, login, logout } = useAuth();
+  const { user, loading, login, logout, update } = useAuth();
 
   if (loading) {
     return (
@@ -25,7 +25,7 @@ export default function App() {
     <div className="app">
       <Header user={user} onLogout={logout} />
       {user.trial && <TrialBanner trial={user.trial} />}
-      <ChatWindow user={user} />
+      <ChatWindow user={user} onUser={update} />
     </div>
   );
 }

@@ -298,10 +298,12 @@ TRUCK_HI = {"container": "कंटेनर", "open_body": "ओपन बॉड
 MATERIAL_HI = {
     "paper rolls": "पेपर रोल", "paper": "पेपर", "tiles": "टाइल्स", "pharma cartons": "दवाई के कार्टन", "pharma": "दवाई",
     "medicines": "दवाई", "cables": "केबल", "plastic granules": "प्लास्टिक दाने", "plastic": "प्लास्टिक",
-    "auto parts": "ऑटो पार्ट्स", "machinery": "मशीनरी", "yarn bales": "धागे की गांठों", "yarn": "धागे", "steel": "स्टील", "paint": "पेंट", "paints": "पेंट",
+    "auto parts": "ऑटो पार्ट्स", "machinery": "मशीनरी", "yarn bales": "धागे की गांठों", "yarn": "धागे", "steel": "स्टील", "paint and putty": "पेंट और पुट्टी", "paint": "पेंट", "paints": "पेंट",
     "iron": "लोहे", "cement": "सीमेंट", "cotton": "कॉटन", "textiles": "कपड़े", "textile": "कपड़े", "garments": "कपड़े",
     "rice": "चावल", "wheat": "गेहूँ", "sugar": "चीनी", "onion": "प्याज", "vegetables": "सब्ज़ी", "fruits": "फल",
     "furniture": "फ़र्नीचर", "electronics": "इलेक्ट्रॉनिक्स", "chemicals": "केमिकल", "fmcg": "किराने", "grain": "अनाज",
+    "solar structure": "सोलर स्ट्रक्चर", "solar structures": "सोलर स्ट्रक्चर", "solar panel": "सोलर पैनल",
+    "solar panels": "सोलर पैनल", "wire": "वायर", "wires": "वायर",
     "marble": "मार्बल", "coal": "कोयले", "sand": "रेत", "fertilizer": "खाद", "wood": "लकड़ी", "timber": "लकड़ी",
 }
 

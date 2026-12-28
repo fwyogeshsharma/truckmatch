@@ -21,7 +21,8 @@ CASES = {
     "payment": ["एडवांस कितना मिलेगा", "पेमेंट कब मिलेगा", "advance kitna"],
     "commission": ["कमीशन कितना कटेगा", "दलाली कितनी", "commission kitna"],
     "other_detail": ["हॉल्टिंग मिलेगा क्या", "टोल किसका", "बिल्टी कौन बनाएगा"],
-    "who": ["कौन बोल रहा है", "आप कौन", "किस कंपनी से", "कौन", "kaun bol raha hai"],
+    "who": ["कौन बोल रहा है", "आप कौन", "कौन", "kaun bol raha hai"],
+    "company": ["किस कंपनी से", "कौन सी कंपनी से हो", "kis company se", "कंपनी का नाम क्या है"],
     "number_source": ["नंबर कहाँ से मिला", "number kahan se mila"],
     "purpose": ["मतलब", "क्या काम है", "समझ नहीं आया"],
     "machine": ["मशीन बोल रही है क्या", "रिकॉर्डिंग है क्या", "robot hai kya"],
@@ -56,7 +57,7 @@ def test_which_truck_is_not_who_is_calling():
     want = {"ट्रक कौन सा चाहिए": "truck", "फॉटर कौन सा चाहिए": "truck", "gaadi kaun si chahiye": "truck",
             "ट्रक कौन सा चाहिए इसमें कितने टाइम ट्रक चाहिए": "truck_size", "कौन सा माल है": "material",
             "हाँ चलेगा पर कितने प्राइस पे लेकर जाना है": "rate",
-            "कौन": "who", "कौन बोल रहा है": "who", "कौन सी कंपनी से हो": "who", "हाँ चलेगा": None}
+            "कौन": "who", "कौन बोल रहा है": "who", "कौन सी कंपनी से हो": "company", "हाँ चलेगा": None}
     assert {t: call_intent(t) for t in want} == want
 
 

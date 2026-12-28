@@ -48,9 +48,11 @@ TRUCK = ["kaun sa truck", "kaunsa truck", "kaun si gaadi", "kaunsi gaadi", "kaun
          "kitne chakke", "chakka", "tyre", "tayar", "foot", "feet", "container", "open body", "trailer", "taurus",
          "कौन सा ट्रक", "कौनसा ट्रक", "कौन सी गाडी", "कौनसी गाडी", "कैसी गाडी", "कितने चक्के", "चक्का", "चक्के",
          "टायर", "फुट", "फीट", "कंटेनर", "ओपन बॉडी", "ट्रेलर", "टोरस"]
-WHO = ["kaun bol", "kon bol", "aap kaun", "aap kon", "kaun ho", "kaun hai", "kis company", "kaun si company",
-       "kahan se bol", "kaha se bol", "company",
-       "कौन बोल", "आप कौन", "कौन हो", "कौन है", "किस कंपनी", "कौन सी कंपनी", "कहाँ से बोल", "कहां से बोल", "कंपनी"]
+# The company the load is for is not named on a call: "our agent will tell you" (the goods are said).
+COMPANY = ["kis company", "kaun si company", "konsi company", "kaunsi company", "company", "firm", "party",
+           "किस कंपनी", "कौन सी कंपनी", "कौनसी कंपनी", "कंपनी", "कम्पनी", "फर्म", "पार्टी"]
+WHO = ["kaun bol", "kon bol", "aap kaun", "aap kon", "kaun ho", "kaun hai", "kahan se bol", "kaha se bol",
+       "कौन बोल", "आप कौन", "कौन हो", "कौन है", "कहाँ से बोल", "कहां से बोल"]
 PURPOSE = ["kya confirm", "क्या कन्फर्म", "क्या कंफर्म", "matlab", "kya kaam", "kis liye", "kisliye", "kyon phone", "kyu phone", "samajh nahi", "samjha nahi",
            "samjhi nahi", "मतलब", "क्या काम", "किस लिए", "किसलिए", "क्यों फोन", "समझ नहीं", "समझा नहीं", "समझी नहीं"]
 NOT_FOLLOWED = ["samajh nahi", "samjha nahi", "samjhi nahi", "समझ नहीं", "समझा नहीं", "समझी नहीं"]
@@ -60,7 +62,8 @@ COMMISSION = ["commission", "kamishan", "dalali", "katoge", "katega", "kaatoge",
               "कमीशन", "दलाली", "काटोगे", "कटेगा"]
 OTHER_DETAIL = ["halting", "detention", "toll", "hamali", "bilty", "bilti", "party kaun", "kanta", "diesel",
                 "unloading", "हॉल्टिंग", "हाल्टिंग", "डिटेंशन", "टोल", "हमाली", "बिल्टी", "पार्टी कौन", "कांटा",
-                "डीजल", "अनलोडिंग"]
+                "डीजल", "अनलोडिंग",
+                "munshiyana", "munsiyana", "munshi", "मुंशियाना", "मुंशी", "मुंसी"]       # a company may say "no munshiyana"
 # "टर्न", "टंड", "ड्रग": how the ears wrote "टन" and "ट्रक" on call 20261219-14:29 ("और कितने टर्न ड्रग चाहिए").
 TONNE = ["ton", "tonne", "tan", "टन", "टर्न", "टंड", "टन्न", "कितने टाइम ट्रक", "कितने टाइम का ट्रक"]
 VEHICLE = ["truck", "trak", "gaadi", "gadi", "ट्रक", "गाडी", "गाड़ी", "ड्रग", "ट्रग", "टरक"]
@@ -106,7 +109,7 @@ QWORD = ["kya", "kitna", "kitne", "kitni", "kab", "kahan", "kaha", "kidhar", "ka
          "क्या", "कितना", "कितने", "कितनी", "कब", "कहाँ", "कहां", "किधर", "कौन", "कैसे", "कैसी"]
 
 # Checked in this order: the first list with a hit names the question.
-QUESTIONS = [("number_source", NUMBER_SOURCE), ("truck", TRUCK), ("who", WHO), ("purpose", PURPOSE),
+QUESTIONS = [("number_source", NUMBER_SOURCE), ("truck", TRUCK), ("company", COMPANY), ("who", WHO), ("purpose", PURPOSE),
              ("payment", PAYMENT), ("commission", COMMISSION), ("other_detail", OTHER_DETAIL), ("weight", WEIGHT),
              ("material", MATERIAL), ("date", DATE), ("route", ROUTE), ("rate", RATE),
              ("weight", LOAD_WEIGHT), ("load", LOAD_WHAT), ("more", MORE),

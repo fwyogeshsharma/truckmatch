@@ -3,13 +3,16 @@ import { useChat } from "../hooks/useChat";
 import MessageBubble from "./MessageBubble";
 import ChatList from "./ChatList";
 import LoadForm from "./LoadForm";
+import CompanyLogo from "./CompanyLogo";
+import { setDefaultCompany } from "../api";
 import type { User } from "../types";
 
 interface Props {
   user: User;
+  onUser?: (u: User) => void;              // the user changed (e.g. a new default company)
 }
 
-export default function ChatWindow({ user }: Props) {
+export default function ChatWindow({ user, onUser }: Props) {
   const { chats, current, currentChat, messages, connected, trialExpired, formAsked, send, sendForm, repeat, newChat,
     openChat, clearChat, deleteChat } = useChat(user.token);
   const [input, setInput] = useState("");
@@ -53,6 +56,7 @@ export default function ChatWindow({ user }: Props) {
       <div className="chat-main">
         <div className="chat-topbar">
           <button className="chats-toggle" onClick={() => setShowList(!showList)}>☰ Chats</button>
+          <div className="logo-slot"><CompanyLogo company={currentChat?.company} /></div>
           <span className="chat-topbar-title">{currentChat?.title || "New chat"}</span>
           <button
             className="topbar-btn"
@@ -73,6 +77,16 @@ export default function ChatWindow({ user }: Props) {
             Delete
           </button>
         </div>
+
+        {currentChat?.company && (
+          <div className="chat-company-banner">
+            <CompanyLogo company={currentChat.company} />
+            <div>
+              <div className="chat-company-name">{currentChat.company}</div>
+              <div className="chat-company-note">This chat is for {currentChat.company} loads only</div>
+            </div>
+          </div>
+        )}
 
         <div className="chat-messages">
           {messages.length === 0 && (
@@ -108,8 +122,9 @@ export default function ChatWindow({ user }: Props) {
           ) : (
             <>
               {shipper && !hasLoad && (
-                <button className="form-btn" onClick={() => setShowForm(true)} disabled={!connected} title="Post a load with a form">
-                  Form
+                <button className="form-btn" onClick={() => setShowForm(true)} disabled={!connected}
+                        title={`Post a ${user.default_company || ""} load with a form`.replace("  ", " ")}>
+                  {user.default_company ? (<><span className="form-btn-logo"><CompanyLogo company={user.default_company} /></span>{user.default_company}</>) : "Form"}
                 </button>
               )}
               <input
@@ -130,8 +145,21 @@ export default function ChatWindow({ user }: Props) {
 
       {showForm && (
         <LoadForm
+          companies={[...(user.default_companies || [user.default_company]), user.company, user.company2, user.company3]
+            .filter((c, i, a): c is string => !!c && !!c.trim() && a.findIndex((x) => x?.toLowerCase() === c.toLowerCase()) === i)}
+          defaultCompany={user.default_company || ""}
+          companyDefaults={user.company_defaults || {}}
           onClose={() => setShowForm(false)}
-          onSubmit={(f) => { sendForm(f); setShowForm(false); }}
+          defaultSet={!!user.default_set}
+          onSubmit={(f, makeDefault) => {
+            sendForm(f);
+            setShowForm(false);
+            const isDefault = !!user.default_set && f.company === user.default_company;
+            const next = makeDefault && !isDefault ? f.company : !makeDefault && isDefault ? "" : null;   // null: no change
+            if (next !== null) {
+              setDefaultCompany(user.token, next).then((u) => onUser?.({ ...u, token: user.token })).catch(() => {});
+            }
+          }}
         />
       )}
     </div>

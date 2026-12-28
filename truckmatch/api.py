@@ -39,12 +39,14 @@ from .ingest import _new_id, ingest, parse_message, parse_phone, parse_feedback
 from .llm import detect_language
 from .matcher import Matcher
 from .ratings import add_rating, get_average, get_ratings
-from .users import register as reg_user, authenticate, trial_status
+from .users import (register as reg_user, authenticate, trial_status, company_choices, set_companies, set_default_company,
+                    default_company_of, DEFAULT_COMPANY, DEFAULT_COMPANIES)
+from . import companies
 from .rewrite import LOADISH, cities_in, reparse
 from . import chat_record
 from .ingest import DATE_WORD, TYPE_GIVEN, WEIGHT, parse_weight, find_material, missing_for_load, normalise_truck_type, parse_date
 from .chat_answer import answer as chat_answer, is_question
-from .calls import CallQueue, call_numbers, command_of, listed_trucks
+from .calls import CallQueue, book_command_of, call_numbers, command_of, listed_trucks
 from .schemas import TRUCK_TYPES
 from .ws import ConnectionManager
 
@@ -203,9 +205,71 @@ GO_AHEAD = ["ok", "okay", "go", "go ahead", "proceed", "continue", "no problem",
 _pending: dict[str, dict] = {}     # chat key -> {"load_id", "missing": [...], "held": [call commands]}
 
 
-def _missing_note(missing: list[str]) -> str:
-    return ("Not given: " + "; ".join(DEFAULT_SAID[m] for m in missing) + ". Send them to add, e.g. 'container "
-            "tomorrow paint', or reply ok to go ahead like this. I will ask again before any call.")
+COMPANY = "company missing"        # in a pending list: the load provider has 2-3 companies and has not said which one
+
+
+def _company_ask(options: list[str]) -> str:
+    return ("Which company is this load for? Reply with the number or the name:\n"
+            + "\n".join(f"{i}. {c}" for i, c in enumerate(options, 1)))
+
+
+def _said(missing: list[str]) -> str:
+    return "; ".join(DEFAULT_SAID[m] for m in missing if m != COMPANY)
+
+
+def _missing_note(missing: list[str], companies: list[str] | None = None) -> str:
+    """What is left to say. A company cannot be skipped with "ok": the call says it."""
+    out = []
+    if _said(missing):
+        out.append("Not given: " + _said(missing) + ". Send them to add, e.g. 'container tomorrow paint', or reply ok "
+                   "to go ahead like this. I will ask again before any call.")
+    if COMPANY in missing and companies:
+        out.append(_company_ask(companies))
+    return "\n\n".join(out)
+
+
+def _pick_company(options: list[str], text: str) -> str | None:
+    """The company named by "2", "number 2" or its name (or a clear part of it). None if it is not one of them."""
+    t = " ".join(text.lower().split())
+    m = re.fullmatch(r"\W*(?:no\.?|number|option|company|#)?\s*([1-9])\W*", t)
+    if m:
+        i = int(m.group(1))
+        return options[i - 1] if i <= len(options) else None
+    named = [o for o in options if o.lower() in t]
+    if len(named) == 1:
+        return named[0]
+    words = [o for o in options if t.strip(" .!") and len(t.strip(" .!")) >= 3 and t.strip(" .!") in o.lower()]
+    return words[0] if len(words) == 1 else None
+
+
+def _need_company(ck: str, deal, say: bool = True) -> None:
+    """After a load is posted: one company is used as it is; 2-3 companies: ask which, before any call."""
+    phone = _split(ck)[0]
+    options = company_choices(phone)
+    L = deal.load
+    if L.company or not options:
+        return
+    if len(options) == 1:
+        L.company = options[0]
+        return
+    chosen, explicit = default_company_of(phone)
+    if explicit and chosen in options:                 # "set as default" in the form: new chats start with it, no question
+        L.company = chosen
+        return
+    p = _pending.setdefault(ck, {"load_id": L.load_id, "missing": [], "held": []})
+    if COMPANY not in p["missing"]:
+        p["missing"].append(COMPANY)
+    p["companies"] = options
+    if say:
+        co._send(phone, "shipper", L.load_id, _company_ask(options), deal)
+
+
+def _release(ck: str, p: dict, deal, phone: str):
+    """The user is done with the questions: run the held calls, unless the company is still open."""
+    if COMPANY in p["missing"]:
+        co._send(phone, "shipper", deal.load.load_id, _company_ask(p.get("companies") or company_choices(phone)), deal)
+        return []
+    return _pending.pop(ck)["held"]
 
 
 def _remind_missing(ck: str, text: str, deal) -> None:
@@ -297,22 +361,32 @@ def _complete_pending(ck: str, text: str) -> list | None:
                                                                               if k in SAID_AS) + ".", deal)
         return []
     deal = co.deals[p["load_id"]]
+    if COMPANY in p["missing"]:                             # "2" or the company's name: the call will say it
+        pick = _pick_company(p.get("companies") or company_choices(phone), text)
+        if pick:
+            deal.load.company = pick
+            companies.log_load(deal)
+            p["missing"].remove(COMPANY)
+            co._send(phone, "shipper", deal.load.load_id, f"Company: {pick}.", deal)
+            if p["missing"]:
+                co._send(phone, "shipper", deal.load.load_id, _missing_note(p["missing"]), deal)
+                return []
+            return _pending.pop(ck)["held"]
     if details:
-        p["missing"] = [m for m in p["missing"] if {"truck type missing": "truck_type", "date missing": "pickup_date",
-                                                     "goods missing": "material"}[m] not in details]
+        p["missing"] = [m for m in p["missing"] if m == COMPANY or {"truck type missing": "truck_type",
+                        "date missing": "pickup_date", "goods missing": "material"}[m] not in details]
         deal = _repost(ck, deal, details)                   # same load id: new price and truck list for the details
         L = deal.load
         added = "Added: " + ", ".join(SAID_AS[k](L) for k in details if k in SAID_AS) + "."
         if p["missing"] and not _says_go_ahead(text):
-            co._send(phone, "shipper", L.load_id, added + " " + _missing_note(p["missing"]), deal)
+            co._send(phone, "shipper", L.load_id, added + " " + _missing_note(p["missing"], p.get("companies")), deal)
             return []
         co._send(phone, "shipper", L.load_id, added, deal)
     elif not _says_go_ahead(text):
         return None
-    else:
-        co._send(phone, "shipper", deal.load.load_id, "OK, going ahead: " + "; ".join(
-            DEFAULT_SAID[m] for m in p["missing"]) + ".", deal)
-    return _pending.pop(ck)["held"]
+    elif _said(p["missing"]):
+        co._send(phone, "shipper", deal.load.load_id, "OK, going ahead: " + _said(p["missing"]) + ".", deal)
+    return _release(ck, p, deal, phone)
 
 
 def _parse_any(text: str, sender: str):
@@ -560,12 +634,22 @@ def _post_load(ck: str, rec, text: str, lang: str, remind: bool = True):
         return (f"This chat is for the {_route_of(old.load)} load. Tap + New chat to post another load, "
                 "or change this one, e.g. 'make it 14 ton'.")
     rec.phone = rec.phone or phone
+    options = company_choices(phone)
+    if rec.company not in options:                          # only a company the user registered can be said on a call
+        rec.company = options[0] if len(options) == 1 else ""
+    mine = next((d.load.company for d in _chat_deals(ck) if d.load.company), "")
+    if mine:                                                # this chat belongs to one company: its loads only
+        if rec.company and rec.company != mine:
+            return (f"This chat is for {mine} loads only. Tap + New chat to post a load for {rec.company}.")
+        rec.company = mine
     deal = co.post_load(rec, lang=lang)
     _link(ck, deal)
     if remind:
         _remind_missing(ck, text, deal)
     else:
         _pending.pop(ck, None)
+    _need_company(ck, deal)
+    companies.log_load(deal)                                # a row in the company's md (if the company is known now)
     return deal
 
 
@@ -574,6 +658,9 @@ def _inbound(ck: str, text: str):
     phone, chat = _split(ck)
     for tid, t in co.trucks.items():
         if t.phone == phone and tid in co.truck_busy:
+            busy = co.deals.get(co.truck_busy[tid])
+            if busy:
+                companies.alert_if_big_truck(busy.load, phone, text, "chat")      # e.g. Berger: a 30 ton truck
             return co.carrier_reply(tid, text)
     mine = [d for d in _chat_deals(ck) if d.state in ("quoted", "need_approval")]
     if mine:
@@ -638,6 +725,8 @@ def _form_line(f: dict) -> str:
              f.get("date") or "today", f.get("goods") or "goods not given"]
     if f.get("budget"):
         parts.append(f"budget ₹{f['budget']}")
+    if f.get("company"):
+        parts.append(f"company {f['company']}")
     return "Form: " + ", ".join(str(p).replace("_", " ") for p in parts)
 
 
@@ -665,6 +754,7 @@ def _form_load(f: dict, sender: str):
     except (TypeError, ValueError):
         rec.budget_inr = None
     rec.notes = str(f.get("notes") or "")[:300]
+    rec.company = " ".join(str(f.get("company") or "").split())      # checked against the user's companies when posted
     return rec, None
 
 
@@ -720,7 +810,7 @@ def _title(ck: str) -> str:
     d = _chat_deal(ck)
     if d:
         L = d.load
-        return f"{_route_of(L)}, {L.weight_tonnes:g} t"
+        return f"{_route_of(L)}, {L.weight_tonnes:g} t" + (f" · {L.company}" if L.company else "")
     dr = _draft.get(ck)
     if dr and (dr["from"] or dr["text"]):
         return re.sub(r"^need truck\s*", "", _whole(dr)).strip()[:40] or "New load"
@@ -738,7 +828,7 @@ def _chat_list(phone: str) -> list[dict]:
     for c in chat_record.list_chats(phone):
         d = co.deals.get(c.get("load_id") or "")
         out.append({**c, "state": d.state if d else None, "price": d.price if d else None,
-                    "route": _route_of(d.load) if d else None})
+                    "route": _route_of(d.load) if d else None, "company": (d.load.company or None) if d else None})
     return out
 
 
@@ -845,8 +935,8 @@ async def _handle_repeat_ws(phone: str, load_id: str, chat: str):
 
 async def _handle_ws(phone: str, chat: str, text: str, name: str = ""):
     ck = _ck(phone, chat)
-    if command_of(text):                            # app chat only, never from WhatsApp or /message
-        return await _request_call(ck, text, command_of(text))
+    if command_of(text) or book_command_of(text):   # app chat only, never from WhatsApp or /message
+        return await _request_call(ck, text, command_of(text) or book_command_of(text))
     # Check for feedback first
     fb_result = _handle_feedback(phone, text)
     if fb_result is not None:
@@ -917,6 +1007,7 @@ async def _tell(phone: str, text: str, chat: str = "main"):
 
 async def _request_call(ck: str, text: str, command: str) -> dict:
     phone, chat = _split(ck)
+    stage = "book" if book_command_of(text) else "call"       # "book ..." is the second call: terms, then a final yes
     done = {"understood": True, "sent": []}
     if command == "stop":
         await _tell(phone, f"Stopped: {call_queue.clear()} calls not made. A call already on goes on.", chat)
@@ -924,10 +1015,20 @@ async def _request_call(ck: str, text: str, command: str) -> dict:
     p = _pending.get(ck)
     if p and p["load_id"] in co.deals:                  # truck type / date / goods not settled: ask first
         p["held"].append((text, command))
-        await _tell(phone, "Before calling: " + "; ".join(DEFAULT_SAID[m] for m in p["missing"]) + ". Send them, "
-                           "or reply ok to call like this.", chat)
+        said = ("Before calling: " + _said(p["missing"]) + ". Send them, or reply ok to call like this." if _said(p["missing"])
+                else "Before calling:")
+        if COMPANY in p["missing"]:
+            said = (said + "\n\n" if _said(p["missing"]) else said + " ") + _company_ask(p.get("companies") or company_choices(phone))
+        await _tell(phone, said, chat)
         return done
     mine = _chat_deals(ck)
+    if mine and not mine[-1].load.company:              # posted before the companies were added: ask before this call
+        _need_company(ck, mine[-1], say=False)
+        p = _pending.get(ck)
+        if p and COMPANY in p["missing"]:
+            p["held"].append((text, command))
+            await _tell(phone, "Before calling:\n\n" + _company_ask(p["companies"]), chat)
+            return done
     load = mine[-1].load.to_dict() if mine else None
     if command == "one":
         numbers, bad = call_numbers(text)
@@ -948,9 +1049,17 @@ async def _request_call(ck: str, text: str, command: str) -> dict:
             await _tell(phone, "I have not sent a list of trucks with phone numbers in this chat yet, so there is "
                                "nobody to call.", chat)
             return done
-    waiting = call_queue.put([{**t, "load": load} for t in trucks], requester=ck)
+    load = companies.apply_defaults(load) if load else load      # e.g. Berger: paint and putty when no goods were given
+    waiting = call_queue.put([{**t, "load": load, "stage": stage} for t in trucks], requester=ck)
     what = (f"{load['origin'].title()} → {load['destination'].title()}, {load['weight_tonnes']} t" if load
             else "the demo Pune → Chennai load (you have not posted a load)")
+    if stage == "book":
+        company = (load or {}).get("company", "")
+        reads = (f"The agent reads the {company} terms, then asks for a final yes." if companies.second_call_groups(company)
+                 else "No terms are recorded for this company, so the agent only asks for a final yes.")
+        await _tell(phone, f"{len(trucks)} booking call(s) saved for {what}: " + ", ".join(t["number"] for t in trucks)
+                    + f". {reads} {waiting} waiting, called one by one. Type call stop to cancel.", chat)
+        return done
     await _tell(phone, f"{len(trucks)} call(s) saved for {what}: " + ", ".join(t["number"] for t in trucks)
                 + f". {waiting} waiting, called one by one. Type call stop to cancel.", chat)
     return done
@@ -972,7 +1081,9 @@ class CallResult(BaseModel):
 @app.post("/call/result")
 async def call_result(r: CallResult):
     dropped = call_queue.finished(r.booked)
-    if r.booked:
+    if r.booked and r.price is None:                    # the second call: no price is said; the terms were accepted
+        text = f"{r.number} accepted the terms: booking confirmed. {dropped} remaining call(s) cancelled."
+    elif r.booked:
         text = f"{r.number} accepted at ₹{r.price or 0:,.0f}. {dropped} remaining call(s) cancelled."
     else:
         text = f"{r.number}: {r.result}. {len(call_queue)} call(s) left."
@@ -983,11 +1094,21 @@ async def call_result(r: CallResult):
 
 # ------------------------------------------------------------------ registration
 
+def _with_company_info(user: dict) -> dict:
+    """What the app needs about companies: the built-ins, the company new chats start with, and each one's form defaults."""
+    chosen, explicit = default_company_of(user["phone"])
+    user["default_company"], user["default_set"], user["default_companies"] = chosen, explicit, DEFAULT_COMPANIES
+    user["company_defaults"] = {c: companies.form_defaults(c) for c in company_choices(user["phone"])}
+    return user
+
+
 class RegisterBody(BaseModel):
     phone: str
     name: str
     role: str
     company: str = ""
+    company2: str = ""
+    company3: str = ""
 
 
 @app.post("/register")
@@ -995,9 +1116,53 @@ def register(body: RegisterBody):
     phone = parse_phone(body.phone)
     if body.role not in ("load_provider", "vehicle_provider"):
         raise HTTPException(400, "role must be 'load_provider' or 'vehicle_provider'")
-    result = reg_user(phone, body.name, body.role, body.company)
+    result = reg_user(phone, body.name, body.role, body.company, body.company2, body.company3)
     result["trial"] = trial_status(phone)
+    _with_company_info(result)
     return result
+
+
+class CompaniesBody(BaseModel):
+    company: str = ""
+    company2: str = ""
+    company3: str = ""
+
+
+@app.put("/me/companies")
+def my_companies(body: CompaniesBody, request: Request):
+    """A load provider's companies (up to three): the agent asks which one a load is for before calling."""
+    user = authenticate(request.headers.get("authorization", ""))
+    if not user:
+        raise HTTPException(401, "Invalid or missing token")
+    if user["role"] != "load_provider":
+        raise HTTPException(400, "Only a load provider has companies to choose from")
+    set_companies(user["phone"], body.company, body.company2, body.company3)
+    user = authenticate(request.headers.get("authorization", ""))
+    user["trial"] = trial_status(user["phone"])
+    _with_company_info(user)
+    return user
+
+
+class DefaultCompanyBody(BaseModel):
+    company: str = ""
+
+
+@app.put("/me/default-company")
+def my_default_company(body: DefaultCompanyBody, request: Request):
+    """The company new chats start with ("set as default" in the load form). Empty: back to the built-in one."""
+    user = authenticate(request.headers.get("authorization", ""))
+    if not user:
+        raise HTTPException(401, "Invalid or missing token")
+    if user["role"] != "load_provider":
+        raise HTTPException(400, "Only a load provider has companies to choose from")
+    if body.company.strip() and not set_default_company(user["phone"], body.company):
+        raise HTTPException(400, "That is not one of your companies")
+    if not body.company.strip():
+        set_default_company(user["phone"], "")                 # cleared: back to the built-in first company
+    user = authenticate(request.headers.get("authorization", ""))
+    user["trial"] = trial_status(user["phone"])
+    _with_company_info(user)
+    return user
 
 
 @app.get("/me")
@@ -1007,6 +1172,7 @@ def me(request: Request):
     if not user:
         raise HTTPException(401, "Invalid or missing token")
     user["trial"] = trial_status(user["phone"])
+    _with_company_info(user)
     return user
 
 

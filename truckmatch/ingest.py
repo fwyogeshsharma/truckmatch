@@ -370,7 +370,7 @@ GOODS = sorted({
     "plastic", "plastic granules", "cables", "pipes", "machinery", "machine", "auto parts", "spare parts", "tyres",
     "electronics", "appliances", "glass", "scrap", "timber", "wood", "plywood", "textiles", "textile", "garments",
     "cotton", "yarn", "yarn bales", "solar panel", "solar panels", "building material", "sanitary", "ceramics",
-    "household", "household goods", "parcel", "parcels",
+    "household", "household goods", "parcel", "parcels", "solar structure", "solar structures", "wire", "wires",
 }, key=len, reverse=True)
 _GOODS_KEY = re.compile(r"\b(?:material|maal|mal|goods|saman|samaan|item|items|commodity)\b\s*[:\-]?\s*([a-z][a-z ]{0,40})")
 _NOT_GOODS = {"ka", "ki", "ke", "hai", "he", "h", "hain", "ka", "load", "ton", "tons", "t", "mt", "kg", "truck", "gaadi",

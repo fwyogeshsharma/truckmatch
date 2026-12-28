@@ -6,7 +6,7 @@ interface Props {
 }
 
 export default function Header({ user, onLogout }: Props) {
-  const roleLabel = user.role === "load_provider" ? "Load Provider" : "Vehicle Provider";
+  const [full, short] = user.role === "load_provider" ? ["Load Provider", "Loads"] : ["Vehicle Provider", "Trucks"];
 
   return (
     <header className="app-header">
@@ -16,7 +16,7 @@ export default function Header({ user, onLogout }: Props) {
       <div className="header-user">
         <span className="user-name">{user.name}</span>
         {user.company && <span className="user-company">{user.company}</span>}
-        <span className={`role-badge ${user.role}`}>{roleLabel}</span>
+        <span className={`role-badge ${user.role}`}><span className="role-full">{full}</span><span className="role-short">{short}</span></span>
         <button className="logout-btn" onClick={onLogout}>Logout</button>
       </div>
     </header>

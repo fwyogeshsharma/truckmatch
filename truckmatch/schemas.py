@@ -39,6 +39,11 @@ class Load:
     payment_terms_days: int = 0          # 0 = advance / on delivery
     notes: str = ""
     source: str = "manual"               # csv / xlsx / json / whatsapp ...
+    company: str = ""                    # which of the shipper's companies this load is for (not named on a call)
+
+    def __post_init__(self):
+        if self.company.strip().lower() == "radian":       # the company is spelt Raydean; chats saved before that say Radian
+            self.company = "Raydean"
 
     def to_dict(self):
         d = asdict(self)

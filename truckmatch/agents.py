@@ -210,7 +210,7 @@ class Coordinator:
             self._send(truck.phone, "carrier", truck.truck_id, self._say(
                 "carrier_offer", th.lang, name=truck.owner_name.split()[0], vehicle=truck.vehicle_no or "aapki",
                 origin=L.origin.title(), dest=L.destination.title(), weight=L.weight_tonnes,
-                material=L.material, date=L.pickup_date.strftime("%d %b"), price=th.offer,
+                material=L.material, company=L.company, date=L.pickup_date.strftime("%d %b"), price=th.offer,
                 terms="advance 80%, balance on POD" if L.payment_terms_days == 0
                 else f"{L.payment_terms_days} days"), deal)
             opened += 1

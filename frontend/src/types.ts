@@ -3,6 +3,12 @@ export interface User {
   name: string;
   role: "load_provider" | "vehicle_provider";
   company: string;
+  company2?: string;
+  company3?: string;
+  default_company?: string;                 // the company new chats start with
+  default_set?: boolean;                    // the user chose it ("set as default" in the load form)
+  default_companies?: string[];
+  company_defaults?: Record<string, { goods?: string; truck_type?: string }>;   // what the form starts with per company
   token: string;
   trial: TrialInfo;
 }
@@ -40,6 +46,7 @@ export interface ChatMeta {
   state: string | null;
   price: number | null;
   route: string | null;
+  company?: string | null;
 }
 
 export interface LoadFormFields {
@@ -51,4 +58,5 @@ export interface LoadFormFields {
   goods: string;
   budget: string;
   notes: string;
+  company: string;
 }

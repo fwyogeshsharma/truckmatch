@@ -84,18 +84,20 @@ body {
   padding: 0 20px; height: 56px; background: var(--primary); color: white;
   flex-shrink: 0;
 }
-.header-brand h1 { font-size: 20px; font-weight: 700; }
-.header-user { display: flex; align-items: center; gap: 12px; font-size: 14px; }
-.user-name { font-weight: 600; }
+.header-brand { flex: 0 0 auto; }
+.header-brand h1 { font-size: 20px; font-weight: 700; white-space: nowrap; }
+.header-user { display: flex; align-items: center; gap: 12px; font-size: 14px; min-width: 0; }
+.user-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.role-short { display: none; }
 .user-company { opacity: 0.85; }
 .role-badge {
-  padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 600;
+  padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 600; white-space: nowrap; flex: 0 0 auto;
   background: rgba(255,255,255,0.2);
 }
 .logout-btn {
   padding: 5px 12px; background: rgba(255,255,255,0.15); color: white;
   border: 1px solid rgba(255,255,255,0.3); border-radius: 6px;
-  cursor: pointer; font-size: 13px;
+  cursor: pointer; font-size: 13px; white-space: nowrap; flex: 0 0 auto;
 }
 .logout-btn:hover { background: rgba(255,255,255,0.25); }
 
@@ -229,34 +231,78 @@ body {
   display: none; padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px;
   background: var(--white); cursor: pointer; font-size: 13px;
 }
-.chat-input-bar .form-btn { padding: 10px 16px; background: var(--white); color: var(--primary); border: 1px solid var(--primary); }
+.chat-input-bar .form-btn { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; max-width: 46%; overflow: hidden; text-overflow: ellipsis; padding: 10px 16px; background: var(--white); color: var(--primary); border: 1px solid var(--primary); }
 
 /* ---- Load form ---- */
 .modal-backdrop {
   position: fixed; inset: 0; background: rgba(0,0,0,0.35);
   display: flex; align-items: center; justify-content: center; z-index: 20; padding: 16px;
 }
+/* The load form: one 2-column grid, every control 40px, the fields scroll and the buttons stay in view. */
 .load-form {
-  background: var(--white); border-radius: 12px; padding: 24px; width: 100%; max-width: 520px;
-  max-height: 100%; overflow-y: auto; box-shadow: 0 8px 32px rgba(0,0,0,0.18);
+  --lf-gap: 14px; --lf-h: 40px;
+  background: var(--white); border-radius: 12px; width: 100%; max-width: 520px;
+  max-height: 100%; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 8px 32px rgba(0,0,0,0.18);
 }
-.load-form h3 { margin-bottom: 16px; }
-.form-row { display: flex; gap: 12px; }
-.load-form label { flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 500; margin-bottom: 12px; }
-.load-form input, .load-form select, .load-form textarea {
-  padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px;
-  font-family: inherit; outline: none; background: var(--white);
+.load-form h3 { margin: 0; padding: 20px 24px 14px; font-size: 17px; line-height: 1.3; }
+.lf-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 2px 24px 8px; }
+.lf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lf-gap) 12px; }
+.lf-wide { grid-column: 1 / -1; }
+.lf-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lf-field label { font-size: 13px; font-weight: 500; line-height: 1.2; }
+.lf-req { color: var(--danger, #d92d20); }
+.lf-opt { color: var(--text-muted); font-weight: 400; }
+.lf-hint { font-size: 12px; line-height: 1.3; color: var(--text-muted); }
+.lf-field input, .lf-field select, .lf-field textarea {
+  box-sizing: border-box; width: 100%; min-width: 0; height: var(--lf-h); padding: 0 12px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--white); color: var(--text);
+  font: inherit; font-size: 14px; line-height: normal; outline: none; transition: border-color .12s, box-shadow .12s;
 }
-.load-form input:focus, .load-form select:focus, .load-form textarea:focus { border-color: var(--primary); }
-.form-notes { width: 100%; }
-.form-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
-.form-actions button {
-  padding: 10px 20px; border-radius: 8px; border: none; background: var(--primary);
-  color: white; font-weight: 600; font-size: 14px; cursor: pointer;
+.lf-field textarea { height: auto; min-height: 68px; padding: 10px 12px; resize: vertical; line-height: 1.4; }
+.lf-field select {
+  appearance: none; -webkit-appearance: none; padding-right: 34px; cursor: pointer;
+  background: var(--white) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23667085' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center;
 }
-.form-actions button.secondary { background: var(--white); color: var(--text); border: 1px solid var(--border); }
-.form-actions .clear-form { margin-right: auto; }
-.form-actions button:disabled { opacity: 0.5; cursor: not-allowed; }
+.lf-field select:disabled { background-color: #f6f7f9; color: var(--text-muted); cursor: not-allowed; }
+.lf-field input::placeholder, .lf-field textarea::placeholder { color: #98a2b3; }
+.lf-field input:hover, .lf-field select:hover, .lf-field textarea:hover { border-color: #c9ced6; }
+.lf-field input:focus-visible, .lf-field select:focus-visible, .lf-field textarea:focus-visible {
+  border-color: var(--primary); box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.18);
+}
+.lf-field .lf-check { display: flex; align-items: center; gap: 8px; font-weight: 400; cursor: pointer; line-height: 1.3; }
+.lf-field .lf-check input { width: 16px; height: 16px; min-width: 16px; padding: 0; margin: 0; accent-color: var(--primary); cursor: pointer; }
+.lf-field .lf-check input:disabled + span { color: var(--text-muted); }
+/* company: the select and its logo share one line, the logo centred on the select */
+.lf-company { display: flex; align-items: center; gap: 12px; }
+.lf-company select { flex: 1 1 auto; }
+.lf-logo { flex: 0 0 112px; height: var(--lf-h); display: flex; align-items: center; justify-content: center; }
+.lf-logo .company-logo { max-height: 100%; max-width: 100%; width: auto; height: auto; }
+.lf-actions {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 14px 24px 18px; margin-top: 8px;
+  border-top: 1px solid var(--border); background: var(--white);
+}
+.lf-spacer { flex: 1; }
+.lf-btn {
+  height: var(--lf-h); padding: 0 20px; border-radius: 8px; font: inherit; font-size: 14px; font-weight: 600;
+  cursor: pointer; border: 1px solid transparent; transition: background-color .12s, border-color .12s, box-shadow .12s;
+}
+.lf-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.3); }
+.lf-primary { background: var(--primary); color: #fff; }
+.lf-primary:hover:not(:disabled) { background: var(--primary-dark); }
+.lf-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+.lf-secondary { background: var(--white); color: var(--text); border-color: var(--border); }
+.lf-secondary:hover { border-color: var(--primary); color: var(--primary); }
+.lf-ghost { background: transparent; color: var(--text-muted); padding: 0 8px; }
+.lf-ghost:hover { color: var(--text); }
+@media (max-width: 520px) {
+  .modal-backdrop { padding: 10px; }
+  .load-form h3 { padding: 16px 16px 12px; }
+  .lf-body { padding: 2px 16px 6px; }
+  .lf-actions { padding: 12px 16px 14px; gap: 8px; }
+  .lf-btn { padding: 0 16px; }
+  .lf-logo { flex-basis: 88px; }
+}
+@media (max-width: 359px) { .lf-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---- Responsive ---- */
 @media (max-width: 768px) {
@@ -266,8 +312,36 @@ body {
     z-index: 10; box-shadow: 4px 0 16px rgba(0,0,0,0.15);
   }
   .chats-toggle { display: inline-block; }
-  .form-row { flex-direction: column; gap: 0; }
   .role-options { flex-direction: column; }
   .register-card { padding: 24px; }
   .bubble { max-width: 85%; }
 }
+
+@media (max-width: 520px) {
+  .app-header { padding: 0 12px; gap: 10px; }
+  .header-brand h1 { font-size: 18px; }
+  .header-user { gap: 8px; font-size: 13px; }
+  .user-company, .role-full { display: none; }
+  .role-short { display: inline; }
+  .role-badge { padding: 3px 8px; }
+  .logout-btn { padding: 5px 10px; }
+}
+
+/* ---- Company logos ---- */
+.company-logo { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
+/* every logo sits in a box of the same size, so the titles beside them line up */
+.logo-slot { flex: 0 0 64px; width: 64px; height: 32px; display: flex; align-items: center; justify-content: center; }
+.chat-card-row { display: flex; align-items: center; gap: 10px; }
+.chat-card-body { flex: 1; min-width: 0; }
+.chat-topbar .logo-slot { margin-right: 2px; }
+.chat-company-banner {
+  display: flex; align-items: center; gap: 14px; padding: 8px 20px; flex-shrink: 0;
+  background: #f7f9fc; border-bottom: 1px solid var(--border);
+}
+.chat-company-banner .company-logo { height: 40px; max-width: 150px; width: auto; flex: 0 0 auto; }
+.chat-card-company { font-size: 12px; font-weight: 600; color: var(--primary); }
+.chat-company-name { font-weight: 700; font-size: 15px; }
+.chat-company-note { font-size: 12px; color: var(--text-muted); }
+
+.form-btn-logo { display: inline-flex; align-items: center; height: 20px; }
+.form-btn-logo .company-logo { height: 20px; width: auto; max-width: 34px; object-fit: contain; }

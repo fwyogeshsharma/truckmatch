@@ -127,7 +127,8 @@ async def one_number(a, request: dict, ears: Ears, mouth: Mouth):
     a.over = None
     ALIVE.touch()
     try:
-        a.deal = (build_deal(request["load"], number, request.get("name", ""), request.get("truck_no", ""))
+        a.deal = (build_deal(request["load"], number, request.get("name", ""), request.get("truck_no", ""),
+                           request.get("stage", "call"))
                   if request.get("load") else None)
         await sim_call.prepare(ears, mouth, a.deal)
         if a.dial_at:

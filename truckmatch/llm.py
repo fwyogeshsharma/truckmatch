@@ -156,7 +156,7 @@ def classify_reply(text: str) -> tuple[str, float | None]:
 # ------------------------------------------------------------------ templates
 T = {
     "en": {
-        "carrier_offer": "Namaste {name}. A load is available near your truck {vehicle}: {origin} → {dest}, "
+        "carrier_offer": "Namaste {name}. A load is available near your truck {vehicle}: {origin} → {dest}{by}, "
                          "{weight} t {material}, pickup {date}. Freight offered: ₹{price:,.0f} "
                          "(payment {terms}). No commission is taken from you. Shall I book it?",
         "carrier_counter": "Thank you. The best I can offer for this trip is ₹{price:,.0f}. "
@@ -184,7 +184,7 @@ T = {
         "feedback_noted": "Thank you for sharing your experience. We have noted your feedback.",
     },
     "hinglish": {
-        "carrier_offer": "Namaste {name} ji. Aapki gaadi {vehicle} ke paas load hai: {origin} → {dest}, "
+        "carrier_offer": "Namaste {name} ji. Aapki gaadi {vehicle} ke paas load hai: {origin} → {dest}{by}, "
                          "{weight} ton {material}, loading {date}. Bhada: ₹{price:,.0f} (payment {terms}). "
                          "Aapse koi commission nahi liya jayega. Book karein?",
         "carrier_counter": "Dhanyavaad. Is trip ke liye ₹{price:,.0f} de sakte hain. Aaj ke market rate ke "
@@ -218,7 +218,7 @@ T["hi"] = T["hinglish"]   # Devanagari templates can be added; Hinglish is the W
 # dates are turned into words by hindi.spoken_facts, so "₹48,500" is said "अड़तालीस हज़ार पाँच सौ रुपये".
 # Short sentences: a phone line is harder to follow than a chat. Further details: our agent calls the owner back.
 T["voice"] = dict(T["hinglish"], **{
-    "carrier_offer": "नमस्ते जी, मैं तेज़ सेतु से बोल रही हूँ। {origin} से {dest} का लोड है, {weight} टन, "
+    "carrier_offer": "नमस्ते जी, मैं तेज़ सेतु से बोल रही हूँ। {by}{origin} से {dest} का लोड है, {weight} टन, "
                      "{date} को लोडिंग। भाड़ा {price}। कन्फ़र्म कीजिए।",
     "carrier_counter": "इस ट्रिप के लिए हम {price} दे सकते हैं। ये आज के मार्केट रेट के आस-पास है। कन्फ़र्म कीजिए।",
     "carrier_final": "{price} फ़ाइनल है, पार्टी ने अप्रूव किया है। पक्का करें?",
@@ -248,6 +248,8 @@ T["voice"] = dict(T["hinglish"], **{
     "q_truck_size": "{weight} टन माल है, तो {weight} टन या उससे बड़ी {truck} गाड़ी चाहिए। {open_q}",
     "q_truck": "{truck} गाड़ी चाहिए। {open_q}",
     "q_material": "{material} का माल है, {weight} टन। {open_q}",
+    "q_company": "कंपनी का नाम हमारा एजेंट कॉल करके बताएगा। माल {material} का है, {weight} टन। {open_q}",
+    "q_company_unknown": "कंपनी का नाम हमारा एजेंट कॉल करके बताएगा। {weight} टन माल है, माल क्या है ये भी वही बताएगा। {open_q}",
     "q_material_unknown": "{weight} टन माल है। माल क्या है, ये हमारा एजेंट कॉल करके बताएगा। {open_q}",
     "q_load": "{material} का लोड है, {weight} टन। {origin} से {dest} ले जाना है। {open_q}",
     "q_load_unknown": "{weight} टन का लोड है, {origin} से {dest} ले जाना है। "
@@ -257,10 +259,35 @@ T["voice"] = dict(T["hinglish"], **{
     "q_payment_advance": "अस्सी परसेंट एडवांस, बाकी माल पहुँचने पर। {open_q}",
     "q_payment_days": "पेमेंट {days} दिन में मिलेगा। {open_q}",
     "q_more": "जी। {truck} गाड़ी चाहिए, {weight} टन माल है। {date} को लोडिंग। भाड़ा {price}। {open_q}",
-    "q_who": "जी, मैं तेज़ सेतु हूँ, आपकी ट्रक बुकिंग असिस्टेंट। {origin} से {dest} का लोड है, "
+    "q_labour": "लोडिंग और अनलोडिंग दोनों के लिए {labour} रुपये प्रति टन तय है। {open_q}",
+    # Raydean (docs/companies/raydean.md): only what the brief says plainly
+    "q_truck_radian": "ओपन डाला गाड़ी चाहिए, हाफ या फुल बॉडी, सत्रह से चालीस फ़ुट की। {open_q}",
+    "q_munshiyana": "मुंशियाना नहीं लगेगा। {open_q}",
+    # the first call: does the owner have the truck wanted? (companies.truck_verdict reads the answer)
+    "q_have_truck": "पहले बताइए, आपके पास {weight} टन की {truck} गाड़ी है? हाँ या नहीं बोलिए।",
+    "q_have_truck_berger": "पहले बताइए, आपके पास नौ, अठारह या पच्चीस टन की ओपन बॉडी गाड़ी है? या बारह से चौदह चक्के की? हाँ या नहीं बोलिए।",
+    "q_have_truck_bajrang": "पहले बताइए, आपके पास दस से चालीस टन की ओपन बॉडी गाड़ी है? हाँ या नहीं बोलिए।",
+    "q_have_truck_raydean": "पहले बताइए, आपके पास सत्रह से चालीस फ़ुट की ओपन डाला गाड़ी है, हाफ या फुल बॉडी? हाँ या नहीं बोलिए।",
+    "truck_no_fit": "ठीक है जी, ये लोड आपकी गाड़ी के लिए नहीं है। ज़रूरत हुई तो हमारा एजेंट आपको कॉल करेगा। धन्यवाद।",
+    # second call: the booking call (typed "book <number>"): the terms are read, then a final yes
+    "book_open": "नमस्ते जी, मैं तेज़ सेतु हूँ, आपकी ट्रक बुकिंग असिस्टेंट। {by}{origin} से {dest} का लोड फ़ाइनल बुक करने से पहले कुछ शर्तें बतानी हैं। ध्यान से सुन लीजिए।",
+    "book_open_plain": "नमस्ते जी, मैं तेज़ सेतु हूँ, आपकी ट्रक बुकिंग असिस्टेंट। {by}{origin} से {dest} का लोड फ़ाइनल बुक करना है।",
+    "book_ok": "ठीक है?",
+    "book_final": "क्या आप ये सभी शर्तें मानते हैं? बुकिंग पक्की कर दें? हाँ या नहीं बोलिए।",
+    "book_final_plain": "बुकिंग पक्की कर दें? हाँ या नहीं बोलिए।",
+    "book_done": "धन्यवाद जी, आपकी बुकिंग पक्की हो गई। आगे की जानकारी हमारा एजेंट देगा।",
+    "book_declined": "ठीक है जी, हमारा एजेंट आपसे बात करेगा। धन्यवाद।",
+    "book_tell": "ये जानकारी हमारा एजेंट कॉल करके बताएगा। हाँ या नहीं बोलिए।",
+    "q_load_days_radian": "लोडिंग-अनलोडिंग में दो से चार दिन लग सकते हैं। {open_q}",
+    # Bajrang Wire (docs/companies/bajrang-wire.md)
+    "q_truck_bajrang": "ओपन बॉडी गाड़ी चाहिए, दस से चालीस टन की। {open_q}",
+    "q_load_days_bajrang": "लोडिंग-अनलोडिंग में एक से दो दिन लगते हैं। {open_q}",
+    "q_halting_bajrang": "हॉल्टिंग के {halting} रुपये मिलेंगे। {open_q}",
+    "q_halting": "लोडिंग-अनलोडिंग में दो से चार दिन लग सकते हैं। {hours} घंटे के बाद {halting} रुपये हॉल्टिंग मिलेगा। {open_q}",
+    "q_who": "जी, मैं तेज़ सेतु हूँ, आपकी ट्रक बुकिंग असिस्टेंट। {by}{origin} से {dest} का लोड है, "
              "भाड़ा {price}। {open_q}",
-    "q_purpose": "जी, हम ट्रक के लिए लोड देते हैं। {origin} से {dest} का लोड है, भाड़ा {price}। {open_q}",
-    "q_machine": "जी, मैं तेज़ सेतु हूँ, आपकी ट्रक बुकिंग असिस्टेंट। {origin} से {dest} का लोड है, भाड़ा {price}। {open_q}",
+    "q_purpose": "जी, हम ट्रक के लिए लोड देते हैं। {by}{origin} से {dest} का लोड है, भाड़ा {price}। {open_q}",
+    "q_machine": "जी, मैं तेज़ सेतु हूँ, आपकी ट्रक बुकिंग असिस्टेंट। {by}{origin} से {dest} का लोड है, भाड़ा {price}। {open_q}",
     # Not in the load record, or needs the business's own answer (commission, where the number came from...).
     "q_agent_will_tell": "ये जानकारी हमारा एजेंट कॉल करके बताएगा। {open_q}",
     # These end the call politely.
@@ -324,6 +351,15 @@ _QUESTIONS = {
     "other_detail": "another practical detail: toll, diesel, unloading, detention, labour, documents",
 }
 CALL_TIMEOUT = 5.0             # longest a caller is kept waiting for the model
+
+
+def company_by(lang: str, company: str) -> str:
+    """The phrase that names the company the load is for, to drop into a template as {by}. Never on a call (voice):
+    the company is not named there; an owner who asks is told our agent will tell him (q_company)."""
+    company = " ".join(str(company or "").split())
+    if not company:
+        return ""
+    return {"voice": "", "hinglish": f" ({company} ka)", "hi": f" ({company} ka)"}.get(lang, f" for {company}")
 
 
 class LLM:
@@ -429,6 +465,7 @@ class LLM:
 
     def speak(self, key: str, lang: str, **facts) -> str:
         """Fill the template. If a model is available, let it polish the wording without changing facts."""
+        facts["by"] = company_by(lang, facts.pop("company", ""))      # "" when the load has no company
         if lang == "voice":                                  # phone call: spoken Hindi, never rewritten by an LLM
             from .hindi import spoken_facts
             return T["voice"][key].format(**spoken_facts(facts))
