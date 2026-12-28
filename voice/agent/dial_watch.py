@@ -117,7 +117,7 @@ async def handle(a, number: str, ears: Ears, mouth: Mouth) -> dict:
     d = json.loads((folder / "trace.json").read_text(encoding="utf-8"))
     result = d.get("call_result") or d.get("thread_state") or "ended"
     return {"result": "hung up before deciding" if result == "open" else str(result),
-            "booked": bool(d.get("booked")), "price": d.get("price")}
+            "booked": bool(d.get("booked")), "price": d.get("price"), "big_truck": d.get("big_truck") or 0}
 
 
 async def one_number(a, request: dict, ears: Ears, mouth: Mouth):

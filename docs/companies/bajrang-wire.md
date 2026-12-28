@@ -2,11 +2,14 @@
 
 ## Standing requirements
 
-- Truck: open body, 10 to 40 ton.
+- Second call (book <number>): no terms of its own yet, so it only asks for the final yes. Berger's terms do not apply here; terms are added only when decided for this company.
+- Truck: open body, 10 to 40 ton (the size of the truck).
+- Goods are not always wire and none is set by default: the load provider says the goods (and the truck size) before the call, in the form or the chat. If they are missing, the agent asks before calling.
 - Truck size is checked on the first call: an owner who names a size outside 10 to 40 ton, or a closed truck, is not taken.
 - Truck size is also asked for every load (form, chat, and again before a call) and must be 10 to 40 ton.
-- Loading and unloading take 1 to 2 days. The agent says this when an owner asks how long it takes.
-- Halting: ₹1500. The agent says only this (see 'To confirm').
+- On the first call the agent says the size the load needs and asks the owner how many ton and how many wheels his truck is; if it is right it tells him the goods and the weight, then the price.
+- Loading takes 1 to 2 days and unloading takes 1 to 2 days. The agent says this when an owner asks how long it takes.
+- Halting: ₹1500 after 24 hours. The agent says only this; it does not say "per day" (see 'To confirm').
 
 ### The brief as received (2026-12-28)
 
@@ -19,9 +22,7 @@ loading unloading 1-2 days
 
 ### To confirm
 
-- Halting ₹1500: after how many hours, and for each day or one time? The brief does not say, so the agent says neither.
-- "10ton - 40 ton" is read as the size of the truck wanted.
-- No goods are set for Bajrang Wire loads (the brief names none). Say if they are always wire.
+- Halting ₹1500 after 24 hours: one time, or for each day after that? The agent does not say "per day".
 
 ## Load requirements log
 

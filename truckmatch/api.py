@@ -47,7 +47,7 @@ from . import chat_record
 from .ingest import DATE_WORD, TYPE_GIVEN, WEIGHT, parse_weight, find_material, missing_for_load, normalise_truck_type, parse_date
 from .chat_answer import answer as chat_answer, is_question
 from .calls import CallQueue, book_command_of, call_numbers, command_of, listed_trucks
-from .schemas import TRUCK_TYPES
+from .schemas import TRUCK_TYPES, Load
 from .ws import ConnectionManager
 
 log = logging.getLogger("truckmatch")
@@ -719,8 +719,9 @@ def _inbound(ck: str, text: str):
     for tid, t in co.trucks.items():
         if t.phone == phone and tid in co.truck_busy:
             busy = co.deals.get(co.truck_busy[tid])
-            if busy:
-                companies.alert_if_big_truck(busy.load, phone, text, "chat")      # e.g. Berger: a 30 ton truck
+            if busy and companies.alert_if_big_truck(busy.load, phone, text, "chat"):      # e.g. Berger: a 30 ton truck
+                co._send(busy.load.phone, "shipper", busy.load.load_id,                  # the load provider's chat is told
+                         companies.big_truck_note(busy.load, phone, companies.mentioned_tonnes(busy.load.company, text)), busy)
             return co.carrier_reply(tid, text)
     mine = [d for d in _chat_deals(ck) if d.state in ("quoted", "need_approval")]
     if mine:
@@ -1155,10 +1156,12 @@ class CallResult(BaseModel):
     result: str
     booked: bool = False
     price: float | None = None
+    big_truck: int = 0                                  # a flagged truck size (30 ton) the owner named on the call
 
 
 @app.post("/call/result")
 async def call_result(r: CallResult):
+    item = dict(call_queue._out or {})
     dropped = call_queue.finished(r.booked)
     if r.booked and r.price is None:                    # the second call: no price is said; the terms were accepted
         text = f"{r.number} accepted the terms: booking confirmed. {dropped} remaining call(s) cancelled."
@@ -1168,6 +1171,13 @@ async def call_result(r: CallResult):
         text = f"{r.number}: {r.result}. {len(call_queue)} call(s) left."
     phone, chat = _split(call_queue.requester)
     await _tell(phone, text, chat)
+    if r.big_truck and item.get("load"):                # tell the load provider and write the field executive alert
+        try:
+            L = Load(**{**item["load"], "pickup_date": date.fromisoformat(item["load"]["pickup_date"])})
+            companies.alert_if_big_truck(L, r.number, f"{r.big_truck} ton", "call")
+            await _tell(phone, companies.big_truck_note(L, r.number, r.big_truck), chat)
+        except (TypeError, ValueError, KeyError):
+            await _tell(phone, f"A {r.big_truck} ton truck came up on the call with {r.number}. The field executive team is updated.", chat)
     return {"ok": True}
 
 

@@ -39,7 +39,7 @@ def test_radian_requirements_are_the_ones_in_the_brief():
     assert r["truck_type"] == "open_body" and r["numbers"] == {"halting": 1500, "hours": 24}
     text = companies.ensure_md("Raydean").read_text(encoding="utf-8")
     for must in ("open daala, half or full body, 17 to 40 feet", "No munshiyana", "2 to 4 days", "₹1500",
-                 "entry office", "Bilty", "need open daala half or full body", "### To confirm", "rolling radius"):
+                 "entry office", "Bilty", "need open daala half or full body", "rolling radius"):
         assert must in text, must
 
 
@@ -48,7 +48,9 @@ def test_radian_questions_get_radians_own_spoken_answers():
     assert companies.voice_key("Raydean", "other_detail", "मुंशियाना लगेगा क्या") == "q_munshiyana"
     assert companies.voice_key("Raydean", "other_detail", "halting kitna milega") == "q_halting"
     assert companies.voice_key("Raydean", "other_detail", "टोल किसका") is None            # the usual answer
-    assert companies.voice_key("Raydean", "other_detail", "हमाली अनलोडिंग कौन करेगा") is None   # unclear in the brief: not said
+    assert companies.voice_key("Raydean", "other_detail", "हमाली अनलोडिंग कौन करेगा") == "q_loading_radian"   # all done by the plant
+    assert companies.voice_key("Raydean", "other_detail", "सेफ़्टी शूज़ चाहिए क्या") == "q_safety_radian"
+    assert companies.voice_key("Raydean", "other_detail", "loading unloading kitne din lagenge") == "q_load_days_radian"
     assert companies.voice_key("Berger", "other_detail", "हमाली") == "q_labour"
     assert companies.voice_key("Berger", "other_detail", "मुंशियाना") is None
     assert companies.voice_key("", "truck", "") is None and companies.voice_key("Raydean", "weight", "") is None
@@ -56,7 +58,7 @@ def test_radian_questions_get_radians_own_spoken_answers():
 
 
 def test_bajrang_wire_requirements_are_the_ones_in_the_brief():
-    assert companies.rules("Bajrang Wire")["numbers"] == {"halting": 1500} and companies.slug("Bajrang Wire") == "bajrang-wire"
+    assert companies.rules("Bajrang Wire")["numbers"] == {"halting": 1500, "hours": 24} and companies.slug("Bajrang Wire") == "bajrang-wire"
     text = companies.ensure_md("Bajrang Wire").read_text(encoding="utf-8")
     for must in ("open body, 10 to 40 ton", "1 to 2 days", "₹1500", "Bajrang wires", "1500 haulting", "### To confirm"):
         assert must in text, must
@@ -82,7 +84,7 @@ def test_the_bajrang_lines_fill_and_say_only_what_the_brief_says():
     assert "दस से चालीस टन" in T["voice"]["q_truck_bajrang"]
     assert "एक से दो दिन" in T["voice"]["q_load_days_bajrang"]
     halt = T["voice"]["q_halting_bajrang"].format(open_q="", **n)
-    assert "एक हज़ार पाँच सौ रुपये" in halt and "घंटे" not in halt and "प्रति दिन" not in halt and "रोज़" not in halt
+    assert "चौबीस घंटे के बाद एक हज़ार पाँच सौ रुपये हॉल्टिंग" in halt and "प्रति दिन" not in halt and "रोज़" not in halt and "हर दिन" not in halt
 
 
 def test_the_spoken_lines_exist_and_fill():
@@ -90,7 +92,8 @@ def test_the_spoken_lines_exist_and_fill():
     n = companies.spoken_numbers("Raydean")
     assert "{open_q}" in T["voice"]["q_halting"]
     line = T["voice"]["q_halting"].format(open_q="", **n)
-    assert "चौबीस घंटे के बाद एक हज़ार पाँच सौ रुपये हॉल्टिंग" in line and "दो से चार दिन" in line
+    assert "पहले चौबीस घंटे का कोई हॉल्टिंग नहीं" in line and "हर दिन के एक हज़ार पाँच सौ रुपये हॉल्टिंग" in line and "दो से चार दिन" in line
+    assert "सब कुछ प्लांट ख़ुद करता है" in T["voice"]["q_loading_radian"] and "ज़रूरत नहीं" in T["voice"]["q_safety_radian"]
     assert T["voice"]["q_munshiyana"].startswith("मुंशियाना नहीं लगेगा")
     assert "सत्रह से चालीस" in T["voice"]["q_truck_radian"]
 

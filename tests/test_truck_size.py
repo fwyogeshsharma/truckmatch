@@ -1,7 +1,13 @@
 """First call: the owner is asked if he has the truck wanted (size and type); a company's own sizes are enforced."""
+import tempfile
+from datetime import date
+from pathlib import Path
+
 import pytest
 
 from truckmatch import companies
+from truckmatch.calls import CallQueue
+from truckmatch.schemas import Load
 from truckmatch.llm import LLM, T
 
 V = companies.truck_verdict
@@ -9,7 +15,7 @@ V = companies.truck_verdict
 
 @pytest.mark.parametrize("text, want", [
     ("हाँ 25 टन है", "fits"), ("पच्चीस टन", "fits"), ("18 ton open body", "fits"), ("9 ton", "fits"), ("चौदह चक्के की गाड़ी", "fits"),
-    ("12 wheeler", "fits"), ("दस चक्के", "fits"), ("6 wheel", "fits"), ("10 wheeler", "fits"), ("तीस टन है", "nofit"), ("12 ton", "nofit"), ("20 ton", "nofit"), ("16 wheel", "nofit"), ("13 wheel", "nofit"), ("8 wheel", "nofit"),
+    ("12 wheeler", "fits"), ("दस चक्के", "fits"), ("6 wheel", "fits"), ("10 wheeler", "fits"), ("तीस टन है", "fits"), ("12 ton", "nofit"), ("20 ton", "nofit"), ("16 wheel", "nofit"), ("13 wheel", "nofit"), ("8 wheel", "nofit"),
     ("container hai", "nofit"), ("कंटेनर है", "nofit"), ("ट्रेलर", "nofit"), ("हाँ चलेगा", None), ("ठीक है", None)])
 def test_berger_takes_9_18_25_ton_which_are_6_10_12_wheel_or_14_wheel_open_body(text, want):
     assert V("Berger", text) == want
@@ -58,7 +64,7 @@ def test_each_company_asks_in_its_own_words_and_the_rest_from_the_load():
 
 
 def test_the_md_says_the_size_is_checked():
-    for company, must in (("Berger", "9 ton (6 wheel), 18 ton (10 wheel), 25 ton (12 wheel) or 14 wheel"), ("Bajrang Wire", "10 to 40 ton"), ("Raydean", "17 to 40 feet")):
+    for company, must in (("Berger", "25 ton (12 wheel), 30 ton or 14 wheel"), ("Bajrang Wire", "10 to 40 ton"), ("Raydean", "17 to 40 feet")):
         companies.sync_standing(company)
         text = companies.md_path(company).read_text(encoding="utf-8")
         assert "Truck size is checked on the first call" in text and must in text
@@ -93,13 +99,13 @@ def _post(monkeypatch, phone, company, size="", text=""):
 
 
 def test_the_sizes_a_company_offers_and_how_a_reply_is_read():
-    assert companies.size_options("Berger") == ["9 ton", "18 ton", "25 ton", "12 wheel", "14 wheel"]
-    assert companies.size_options("Acme") == [] and companies.size_note("Berger") == "9 ton (6 wheel), 18 ton (10 wheel), 25 ton (12 wheel) or 14 wheel"
+    assert companies.size_options("Berger") == ["9 ton", "18 ton", "25 ton", "30 ton", "12 wheel", "14 wheel"]
+    assert companies.size_options("Acme") == [] and companies.size_note("Berger") == "9 ton (6 wheel), 18 ton (10 wheel), 25 ton (12 wheel) or 30 ton (14 wheel)"
     assert [companies.pick_size("Berger", t)[0] for t in ("2", "18 ton", "14 wheel", "12", "अठारह")] == [
         "18 ton", "18 ton", "14 wheel", "12 wheel", "18 ton"]
-    assert companies.pick_size("Berger", "30 ton") == (None, True) and companies.pick_size("Berger", "hello") == (None, False)
+    assert companies.pick_size("Berger", "20 ton") == (None, True) and companies.pick_size("Berger", "hello") == (None, False)
     assert companies.pick_size("Raydean", "20")[0] == "20 feet" and companies.pick_size("Bajrang Wire", "30")[0] == "30 ton"
-    assert companies.size_ok("Berger", "25 ton") and not companies.size_ok("Berger", "30 ton") and not companies.size_ok("Berger", "")
+    assert companies.size_ok("Berger", "25 ton") and not companies.size_ok("Berger", "20 ton") and not companies.size_ok("Berger", "")
     assert companies.size_ok("Acme", "") and companies.size_ok("", "")
 
 
@@ -143,9 +149,9 @@ def test_a_load_for_berger_without_a_size_asks_for_one_and_holds_the_call(monkey
     assert any("Which truck size for this Berger load?" in m.text and "2. 18 ton" in m.text for m in api.co.outbox)
     asyncio.run(api._request_call(ck, "call 9876543210", "one"))
     assert len(api.call_queue) == 0 and "Before calling" in told[-1] and "Which truck size" in told[-1]
-    for text, command in api._complete_pending(ck, "30 ton"):                 # a size Berger does not take: asked again
+    for text, command in api._complete_pending(ck, "20 ton"):                 # a size Berger does not take: asked again
         asyncio.run(api._request_call(ck, text, command))
-    assert deal.load.truck_size == "" and any("30 ton is not a truck size Berger takes" in m.text for m in api.co.outbox)
+    assert deal.load.truck_size == "" and any("20 ton is not a truck size Berger takes" in m.text for m in api.co.outbox)
     for text, command in api._complete_pending(ck, "2") or []:               # "2" = 18 ton: the held call goes now
         asyncio.run(api._request_call(ck, text, command))
     assert deal.load.truck_size == "18 ton" and ck not in api._pending
@@ -167,9 +173,9 @@ def test_a_size_given_in_the_form_or_the_posting_is_not_asked_again(monkeypatch)
 
 
 def test_a_wrong_size_from_the_form_is_asked_again(monkeypatch):
-    ck, deal = _post(monkeypatch, "+919811200005", "Berger", size="30 ton")
+    ck, deal = _post(monkeypatch, "+919811200005", "Berger", size="20 ton")
     assert api.SIZE in api._pending[ck]["missing"] and deal.load.truck_size == ""
-    assert any("30 ton is not a truck size Berger takes" in m.text for m in api.co.outbox)
+    assert any("20 ton is not a truck size Berger takes" in m.text for m in api.co.outbox)
 
 
 def test_a_company_without_size_rules_is_not_asked(monkeypatch):
@@ -200,7 +206,7 @@ def test_the_form_sends_a_truck_size_and_me_lists_each_companys_sizes():
 def test_wheels_and_tonnes_are_matched_as_on_indian_trucks():
     assert companies.WHEEL_TONNES == {6: 9, 10: 18, 12: 25, 14: 30}
     assert companies.size_options("Raydean") == ["17 feet", "19 feet", "20 feet", "22 feet", "24 feet", "32 feet", "40 feet"]
-    assert companies.pick_size("Berger", "10") == ("10 wheel", True) and companies.pick_size("Berger", "6")[0] == "6 wheel"
+    assert companies.pick_size("Berger", "10") == ("10 wheel", True) and companies.pick_size("Berger", "6 wheel")[0] == "6 wheel"
     assert companies.size_ok("Berger", "6 wheel") and companies.size_ok("Berger", "14 wheel") and not companies.size_ok("Berger", "16 wheel")
     md = companies.ensure_md("Berger").read_text(encoding="utf-8")
     assert "14 wheeler carries about 26-31 t" in md and "6 wheel = 9 ton" in md
@@ -208,7 +214,7 @@ def test_wheels_and_tonnes_are_matched_as_on_indian_trucks():
 
 def test_every_company_gets_the_same_three_boxes_narrowed_by_its_rule():
     g = companies.size_groups("Berger")
-    assert g["ton"] == ["9 ton", "18 ton", "25 ton"] and g["wheel"] == ["6 wheel", "10 wheel", "12 wheel", "14 wheel"]
+    assert g["ton"] == ["9 ton", "18 ton", "25 ton", "30 ton"] and g["wheel"] == ["6 wheel", "10 wheel", "12 wheel", "14 wheel"]
     assert g["need"] == ["ton", "wheel"] and g["feet"] == companies.GENERIC_SIZES["feet"]
     b, r, a = companies.size_groups("Bajrang Wire"), companies.size_groups("Raydean"), companies.size_groups("Acme")
     assert b["ton"][0] == "10 ton" and b["need"] == ["ton"] and "6 wheel" not in b["wheel"] and b["feet"]
@@ -271,3 +277,37 @@ def test_the_selected_sizes_are_in_the_chat_and_the_call():
     assert deal.load.to_dict()["truck_wheels"] == "12 wheel"
     call, _ = build_deal(deal.load.to_dict(), "+919811111111", "Owner", "", "call")                  # the call gets both sizes
     assert companies.requested_size(next(iter(call.deals.values())).load) == "25 ton, 12 wheel"
+
+
+def test_a_30_ton_truck_is_taken_and_the_load_providers_chat_is_told_with_the_phone_number():
+    assert companies.size_ok("Berger", "30 ton") and companies.truck_verdict("Berger", "30 ton hai", None, True, weight=25) == "fits"
+    L = Load("LB30", "S1", "Ravi", "+919800000055", "pune", "chennai", 25, "open_body", date.today(), company="Berger")
+    note = companies.big_truck_note(L, "+919811122233", 30)
+    assert "30 ton truck" in note and "+919811122233" in note and "Pune → Chennai" in note and "field executive team is updated" in note
+
+
+def test_the_call_result_tells_the_chat_about_a_30_ton_truck(monkeypatch):
+    import asyncio
+    sent = []
+
+    async def fake_tell(phone, text, chat="main"):
+        sent.append(text)
+    monkeypatch.setattr(api, "_tell", fake_tell)
+    monkeypatch.setattr(companies, "ALERTS", Path(tempfile.mkdtemp()) / "alerts.jsonl")
+    q = CallQueue()
+    monkeypatch.setattr(api, "call_queue", q)
+    L = Load("LB31", "S1", "Ravi", "+919800000056", "pune", "chennai", 25, "open_body", date.today(), company="Berger")
+    q.put([{"number": "+919811122233", "load": L.to_dict()}], "+919800000056#t1")
+    q.take()
+    asyncio.run(api.call_result(api.CallResult(number="+919811122233", result="declined", big_truck=30)))
+    assert any("30 ton truck" in t and "+919811122233" in t and "field executive team is updated" in t for t in sent)
+
+
+def test_bajrang_wire_goods_are_not_preset_so_a_post_without_goods_is_asked_before_the_call(monkeypatch):
+    assert "goods" not in companies.form_defaults("Bajrang Wire")                # not always wire: nothing is filled in
+    monkeypatch.setattr(api, "company_choices", lambda p: ["Berger", "Raydean", "Bajrang Wire"])
+    ck = api._ck("+919811200077", "main")
+    L = Load("LB-WIRE", "S1", "Ravi", "+919811200077", "pune", "chennai", 25, "open_body", date.today(), company="Bajrang Wire", truck_size="25 ton")
+    deal = api._post_load(ck, L, "Pune to Chennai 25 ton open body today", "en")
+    assert "goods missing" in api._pending[ck]["missing"]                        # asked again before any call
+    assert api._pending[ck]["load_id"] == deal.load.load_id

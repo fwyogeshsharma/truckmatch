@@ -40,6 +40,7 @@ class TruckMatchBrain(FrameProcessor):
         self.last_reply = ""                  # the Coordinator's last line: tells which question is open
         self._warm: asyncio.Task | None = None
         self._last_text = ""                 # what the owner said last (labour questions are told apart by it)
+        self.big_truck = 0                    # a flagged truck size (30 ton) the owner named
         self.call_result = None               # how the call ended, when it was not a booking / plain no
         # The second call ("book <number>"): the company's terms are read in parts, each part answered, then a final yes.
         self.second = getattr(co, "second_call", None)       # {"company", "groups"} or None (the first call)
@@ -205,6 +206,11 @@ class TruckMatchBrain(FrameProcessor):
         await self._hang_up(self.call_result)
 
     def outcome(self) -> dict:
+        out = self._outcome()
+        out["big_truck"] = self.big_truck
+        return out
+
+    def _outcome(self) -> dict:
         if self.second:
             return {"deal_state": "booked" if self.accepted else None, "thread_state": None, "booked": self.accepted,
                     "price": None, "last_offer": None, "owner_last_ask": None,
@@ -393,8 +399,12 @@ class TruckMatchBrain(FrameProcessor):
         intent = call_intent(text) if text.strip() else None
         decision = classify_reply(text)[0] if text.strip() else "empty"
         deal, th = self._thread()
-        if deal and companies.alert_if_big_truck(deal.load, self.phone, text, "call"):
-            logger.info("30 ton truck named: recorded for the field executive team")
+        if deal:
+            n = companies.mentioned_tonnes(deal.load.company, text)
+            if n:
+                self.big_truck = n                            # reported with the result: the load provider's chat is told
+            if companies.alert_if_big_truck(deal.load, self.phone, text, "call"):
+                logger.info("30 ton truck named: recorded for the field executive team")
         if self.second:
             self.log.owner_turn(text, [{"step": "second_call", "part": self.part, "of": len(self.second["groups"])}], {})
             await self._second_owner(text)

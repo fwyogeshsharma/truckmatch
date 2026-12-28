@@ -29,6 +29,7 @@ LABOUR_WORDS = ["hamali", "unloading", "unload", "loading kharcha", "loading ka"
 HALTING_WORDS = ["halting", "haulting", "halt", "detention", "हॉल्टिंग", "हाल्टिंग", "होल्टिंग", "डिटेंशन", "रुकाई"]
 LOADING_WORDS = ["loading", "unloading", "लोडिंग", "अनलोडिंग"]
 DURATION_WORDS = ["din", "दिन", "time", "टाइम", "der", "देर", "samay", "समय"]      # "kitne din lagenge", not "kitna lagega"
+SAFETY_WORDS = ["safety", "safty", "shoes", "helmet", "सेफ्टी", "सेफ़्टी", "शूज", "शूज़", "हेलमेट", "जूते"]
 MUNSHI_WORDS = ["munshiyana", "munsiyana", "munshi", "munsi", "mushiyana", "मुंशियाना", "मुंशी", "मुंसी", "मुनशियाना"]
 
 # Wheels and tonnes of an Indian open truck (payload), from the freight sites FR8 and TruckGuru: a 6-wheeler carries 7-10 t,
@@ -44,33 +45,32 @@ RULES = {
         "goods": "paint and putty",
         "truck_type": "open_body",
         "alert_tonnes": [30],
-        "truck_sizes": {"tonnes": [9, 18, 25], "wheels": [6, 10, 12, 14], "types": ["open_body"], "ask": "q_have_truck_berger",
-                        "options": ["9 ton", "18 ton", "25 ton", "12 wheel", "14 wheel"]},
+        "truck_sizes": {"tonnes": [9, 18, 25, 30], "wheels": [6, 10, 12, 14], "types": ["open_body"], "ask": "q_have_truck_berger",
+                        "options": ["9 ton", "18 ton", "25 ton", "30 ton", "12 wheel", "14 wheel"]},
         "numbers": {"labour": 200},
         "voice": {"details": [(LABOUR_WORDS, "q_labour")]},
         "standing": [
             "Goods: paint and putty.",
             "Truck: open body. 25 ton in general; also 9 ton, 18 ton and 12-14 wheeler.",
-            "Truck size is checked on the first call: only a 9 ton (6 wheel), 18 ton (10 wheel), 25 ton (12 wheel) or 14 wheel "
-            "open body goes on (a 30 ton is not taken and is passed to the field executive team).",
+            "Truck size is checked on the first call: only a 9 ton (6 wheel), 18 ton (10 wheel), 25 ton (12 wheel), 30 ton or "
+            "14 wheel open body goes on. A 30 ton is needed sometimes, so it is taken, and the field executive team is told.",
             "Truck size is also asked for every load (form, chat, and again before a call) and must be one of those.",
+            "Confirmed by Berger: 6 wheel = 9 ton, 10 wheel = 18 ton, 12 wheel = 25 ton (14 wheel = about 30 ton).",
             "On the first call the agent says the size the load needs and asks the owner how many ton and how many wheels his "
             "truck is; if it is right it tells him the goods and the weight, then the price.",
             "Truck prices are revised every 6 months (rate sheet not recorded here yet).",
-            "If a 30 ton truck comes up in the conversation with a truck owner, update the field executive team "
-            "(logs/field_executive_alerts.jsonl).",
-            "Loading and unloading: ₹200 per ton, both. The agent says this when an owner asks.",
+            "If a 30 ton truck comes up in the conversation with a truck owner, update the field executive team: the "
+            "load provider's chat gets a message with the owner's phone number (also logs/field_executive_alerts.jsonl).",
+            "Loading and unloading: ₹200 per ton, both, paid by Rolling Radius. The agent says this when an owner asks.",
         ],
         "brief": ["truck with open body paint and putty both 25 TON IN GENERAL", "# 9TON 18TON AND 12 - 14 WHEEL",
                   "Berger truck prices in every 6 month",
                   "If found 30 ton truck in conversation with the truck owner then update our field executive team",
                   "200 rs per ton loading and unloading both"],
-        "to_confirm": ["₹200 per ton for loading and unloading: who pays whom? The agent says only that it is fixed.",
-                       "A 14 wheeler carries about 26-31 t, so it is almost a 30 ton truck, which the brief wants passed to the "
-                       "field executive team. It is accepted as a 14 wheel because the brief says \"12 - 14 wheel\", but no "
-                       "alert is raised for it. Should a 14 wheel also alert the team?",
-                       "Truck sizes in tonnes and wheels are matched as 6 wheel = 9 ton, 10 wheel = 18 ton, 12 wheel = 25 ton, "
-                       "14 wheel = about 30 ton (FR8, TruckGuru; it varies by model). Correct them if Berger counts differently."],
+        "to_confirm": [
+                       "A 14 wheeler carries about 26-31 t, so it is almost a 30 ton truck. It is accepted as a 14 wheel because the "
+                       "brief says \"12 - 14 wheel\", and only a truck called \"30 ton\" alerts the field executive team. Should a 14 wheel "
+                       "also alert the team?"],
         "second_call": {
             "groups": [
                 {"en": ["The driver gives ₹300 to the field executive: ₹25 for the field executive and ₹275 for Rolling Radius.",
@@ -87,14 +87,15 @@ RULES = {
                  "hi": "ओरिजिनल ड्राइविंग लाइसेंस, आरसी और आधार कार्ड चाहिए, फ़िज़िकल या डिजिलॉकर में। फ़ोटो या फ़ोटोकॉपी नहीं चलेगी। "
                        "टीडीएस सर्टिफ़िकेट की फ़ोटो या प्रिंट, कुछ भी चलेगा। गाड़ी का इंश्योरेंस होना चाहिए, लोन की ईएमआई सही चल रही हो, डिफ़ॉल्टर न हों, "
                        "और कोई भी काग़ज़ एक्सपायर नहीं होना चाहिए। नशा बिल्कुल नहीं चलेगा।"},
-                {"en": ["Payment: 80% and 20%.",
-                        "About 6 hours once inside the factory, the same for unloading. After 24 hours, ₹1200 halting from Rolling Radius."],
-                 "hi": "पेमेंट अस्सी प्रतिशत और बीस प्रतिशत में होगा। फ़ैक्ट्री के अंदर जाने के बाद लोडिंग में करीब छह घंटे लग सकते हैं, अनलोडिंग में भी इतने ही। "
-                       "चौबीस घंटे से ज़्यादा लगे तो बारह सौ रुपये हॉल्टिंग रोलिंग रेडियस देगा।"},
+                {"en": ["Payment: 80% after loading, once the loading slip is submitted, and 20% after the POD is received.",
+                        "About 6 hours once inside the factory, the same for unloading. No halting charge for the first 24 hours after the vehicle is inside the plant; after that ₹1200 per day halting from Rolling Radius."],
+                 "hi": "पेमेंट दो हिस्सों में होगा: अस्सी प्रतिशत लोडिंग के बाद, लोडिंग स्लिप जमा करने पर, और बीस प्रतिशत पीओडी मिलने के बाद। फ़ैक्ट्री के अंदर जाने के बाद लोडिंग में करीब छह घंटे लग सकते हैं, अनलोडिंग में भी इतने ही। "
+                       "गाड़ी प्लांट के अंदर पहुँचने के बाद पहले चौबीस घंटे का कोई हॉल्टिंग चार्ज नहीं है। उसके बाद हर दिन के बारह सौ रुपये हॉल्टिंग रोलिंग रेडियस देगा।"},
                 {"en": ["The driver must be at the loading point himself; it is his responsibility and he signs.",
-                        "No driving and no vehicle movement during loading and unloading. A stopper must be used."],
+                        "No driving and no vehicle movement during loading and unloading. A stopper must be used.",
+                        "If the vehicle moves and the material is harmed, the damage cost is paid by the driver or the vehicle owner."],
                  "hi": "लोडिंग पॉइंट पर ड्राइवर को ख़ुद मौजूद रहना है, ये उसकी ज़िम्मेदारी है, और उसे साइन करना होगा। "
-                       "लोडिंग और अनलोडिंग के समय गाड़ी नहीं चलानी है, गाड़ी हिलानी नहीं है। स्टॉपर ज़रूर लगाना है।"},
+                       "लोडिंग और अनलोडिंग के समय गाड़ी नहीं चलानी है, गाड़ी हिलानी नहीं है। स्टॉपर ज़रूर लगाना है। अगर गाड़ी हिली और माल को नुकसान हुआ, तो नुकसान का पैसा ड्राइवर या गाड़ी मालिक देगा।"},
                 {"en": ["₹5000 penalty if the load is not covered properly with tarpaulin.",
                         "Cash for food, diesel or other expenses can be asked for."],
                  "hi": "तिरपाल से माल ठीक से नहीं ढका गया, तो पाँच हज़ार रुपये की पेनल्टी लगेगी। खाने, डीज़ल या दूसरे ख़र्च के लिए कैश चाहिए हो तो माँग सकते हैं।"},
@@ -102,13 +103,8 @@ RULES = {
             "brief": ['Second call', '', '300 rs givein by the truck driver to field executive ( rolling radius) ( 300 = 25 to field exectutive + 275 rolling radius)', 'flat platform is needed in case of Floor damage ( 250Rs per plyboard 5-6 plywood if damage ) purchased by the truck driver on return 200 per plywood will be return to the main owner', 'Need to purchase safty shoes 100rs', 'safty helmet 100rs', '500rs daala charge during unloading', '', 'precautions', 'original driving licences and RC and Addhar card physical or digilocker (no photo no photocopy)', 'no intoxication by rolling radius field excutive', 'TDS certicfication photo print any can work for proof', 'insurence needed for that vehicle', 'loan emi should be proper not a defaulter', 'no expiration of any documents', '80%-20% payment', '', '*****', 'It might need 6hours when entered inside factory same for the unloading and if they take more then 24 hours then 1200 rs as haulting charge by rolling radius', '', 'driver should be present in front of loading point its his responsablity he needs to sign it', '', 'Do not drive when loading and unloading vehicle movement is not aloowed and this will be given by driver or vehicle owner', 'need to use stoper while loading  and unloading', '', 'penelty whiole covering the load using tirpal 5000 penelty if not done propely', 'if you need cash for food other expences or deseal ask for it'],
             "to_confirm": [
                 "Plywood: \"on return 200 per plywood will be return to the main owner\". Who gets the ₹200, the driver or the owner? Not said on the call until confirmed.",
-                "Who pays the ₹500 daala charge at unloading? Read as the driver; the call says only that it is charged.",
+                "Who pays the ₹500 daala charge at unloading, and is it a separate charge from the ₹200 per ton (which Rolling Radius pays)? Read as the driver; the call says only that it is charged.",
                 "\"no intoxication by rolling radius field executive\": read as no intoxication for the driver. Confirm.",
-                "80%-20% payment: when is each part paid? Not said on the call.",
-                "Halting ₹1200 after 24 hours: one time, or for each day after that? The call does not say \"per day\".",
-                "\"vehicle movement is not allowed and this will be given by driver or vehicle owner\": what is given (a signed note?) is not said on the call.",
-                "These terms and the first call disagree for Raydean (safety gear, who loads). They are read only on Berger bookings.",
-                "The first call says ₹200 per ton for loading and unloading. Is that the same as the ₹500 daala charge, or a different charge?",
             ],
         },
     },
@@ -119,55 +115,59 @@ RULES = {
         "numbers": {"halting": 1500, "hours": 24},
         "voice": {"truck": "q_truck_radian",
                   "details": [(MUNSHI_WORDS, "q_munshiyana"), (HALTING_WORDS, "q_halting"),
-                              (LOADING_WORDS, "q_load_days_radian", DURATION_WORDS)]},
+                              (LOADING_WORDS, "q_load_days_radian", DURATION_WORDS),
+                              (LABOUR_WORDS, "q_loading_radian"), (SAFETY_WORDS, "q_safety_radian")]},
+        "second_call": {
+            "groups": [
+                {"en": ["Loading and unloading can take 2 to 4 days."],
+                 "hi": "लोडिंग और अनलोडिंग में दो से चार दिन लग सकते हैं।"},
+            ],
+        },
         "standing": [
+            "Second call (book <number>): the agent tells the owner that loading and unloading can take 2 to 4 days, then asks the "
+            "final yes. Berger's terms do not apply here; more terms are added only when decided for Raydean.",
             "Truck: open daala, half or full body, 17 to 40 feet.",
             "Truck size is checked on the first call: an owner who names a size outside 17 to 40 feet, or a closed truck, is not taken.",
-            "Truck size is also asked for every load (form, chat, and again before a call) and must be 17 to 40 feet.",
+            "Truck size is also asked for every load (form, chat, and again before a call) and must be 17 to 40 feet. "
+            "It is the length of the truck body: the load provider picks it in the form's Body length (feet) box or tells it in the chat.",
             "On the first call the agent says the size the load needs and asks the owner how many feet his truck is; if it is "
             "right it tells him the goods and the weight, then the price.",
             "No munshiyana. The agent says so when an owner asks.",
-            "Loading and unloading can take 2 to 4 days. After 24 hours, halting of ₹1500 is given. The agent says this "
-            "when an owner asks about halting.",
+            "Loading and unloading can take 2 to 4 days. Halting: no charge for the first 24 hours after the vehicle reaches the "
+            "plant; after that ₹1500 per day. The agent says this when an owner asks about halting.",
             "The driver goes to the entry office and makes the entry there; the timing starts from the entry.",
             "Bilty is made after that.",
-            "No loading / unloading by the truck owner; it is done by Raydean's transporter (see 'To confirm').",
-            "No safety shoes / safety gear needed (see 'To confirm').",
+            "No loading / unloading charges are given by Raydean: it is all done by the plant. The agent says so when an owner asks.",
+            "No safety shoes or safety gear are needed. The agent says so when an owner asks.",
         ],
         "brief": ["need open daala half or full body", "need to add 17 to 40 feet", "", "no munsiyana", "no loading unloading",
                   "no shoes and safty needed", "need to go to entry office and go the entry there then the timing will start",
                   "# can take 2-4 days in loading and unloading can will give 1500 rs haulting after 24 hours",
                   "loading and unloading by the rolling radius (transporter)", "then billty"],
-        "to_confirm": [
-            "\"no loading unloading\" and \"loading and unloading by the rolling radius (transporter)\": read as: the truck "
-            "owner does not load or unload, Raydean's transporter does. Confirm. The agent says nothing about it until then.",
-            "\"no shoes and safty needed\": read as: safety shoes and gear are not required. Confirm. Not said on calls.",
-            "Halting ₹1500 after 24 hours: one time, or for each day after that? The agent does not say \"per day\".",
-            "17 to 40 feet is the length of the truck body.",
-        ],
+        "to_confirm": [],
     },
     "bajrang-wire": {
         "truck_type": "open_body",
         "truck_sizes": {"tonnes_range": (10, 40), "types": ["open_body"], "ask": "q_have_truck_bajrang",
                         "options": ["10 ton", "15 ton", "20 ton", "25 ton", "30 ton", "35 ton", "40 ton"]},
-        "numbers": {"halting": 1500},
+        "numbers": {"halting": 1500, "hours": 24},
         "voice": {"truck": "q_truck_bajrang", "truck_size": "q_truck_bajrang",
                   "details": [(HALTING_WORDS, "q_halting_bajrang"), (LOADING_WORDS, "q_load_days_bajrang", DURATION_WORDS)]},
         "standing": [
-            "Truck: open body, 10 to 40 ton.",
+            "Second call (book <number>): no terms of its own yet, so it only asks for the final yes. Berger's terms do not apply here; terms are added only when decided for this company.",
+            "Truck: open body, 10 to 40 ton (the size of the truck).",
+            "Goods are not always wire and none is set by default: the load provider says the goods (and the truck size) before "
+            "the call, in the form or the chat. If they are missing, the agent asks before calling.",
             "Truck size is checked on the first call: an owner who names a size outside 10 to 40 ton, or a closed truck, is not taken.",
             "Truck size is also asked for every load (form, chat, and again before a call) and must be 10 to 40 ton.",
             "On the first call the agent says the size the load needs and asks the owner how many ton and how many wheels his "
             "truck is; if it is right it tells him the goods and the weight, then the price.",
-            "Loading and unloading take 1 to 2 days. The agent says this when an owner asks how long it takes.",
-            "Halting: ₹1500. The agent says only this (see 'To confirm').",
+            "Loading takes 1 to 2 days and unloading takes 1 to 2 days. The agent says this when an owner asks how long it takes.",
+            "Halting: ₹1500 after 24 hours. The agent says only this; it does not say \"per day\" (see 'To confirm').",
         ],
         "brief": ["Bajrang wires", "open body 10ton - 40 ton", "loading unloading 1-2 days", "1500 haulting"],
         "to_confirm": [
-            "Halting ₹1500: after how many hours, and for each day or one time? The brief does not say, so the agent says "
-            "neither.",
-            "\"10ton - 40 ton\" is read as the size of the truck wanted.",
-            "No goods are set for Bajrang Wire loads (the brief names none). Say if they are always wire.",
+            "Halting ₹1500 after 24 hours: one time, or for each day after that? The agent does not say \"per day\".",
         ],
     },
 }
@@ -442,6 +442,12 @@ def mentioned_tonnes(company: str, text: str) -> int | None:
     return None
 
 
+def big_truck_note(load, phone: str, n: int) -> str:
+    """What the load provider's chat is told when a flagged truck comes up (the field executive team is updated)."""
+    return (f"A {n} ton truck came up for your {load.origin.title()} → {load.destination.title()} load. "
+            f"Truck owner phone: {phone}. The field executive team is updated.")
+
+
 def alert_if_big_truck(load, phone: str, text: str, source: str) -> bool:
     """Record a flagged truck size for the field executive team, once per load and truck owner. True if recorded.
     This only writes the alert: nobody is messaged until a channel for the field team is connected."""
@@ -503,8 +509,10 @@ def _standing(company: str) -> str:
                 "yes at the end. Only a clear yes goes on; a no, or two answers it cannot follow, ends the call and a person calls.", ""]
         for n, g in enumerate(sc["groups"], 1):
             out += [f"{n}. " + " ".join(g["en"])]
-        out += ["", "### The second-call brief as received (2026-12-28)", "", "```", *sc["brief"], "```", "",
-                "### Second call: to confirm", ""] + [f"- {x}" for x in sc["to_confirm"]]
+        if sc.get("brief"):
+            out += ["", "### The second-call brief as received (2026-12-28)", "", "```", *sc["brief"], "```"]
+        if sc.get("to_confirm"):
+            out += ["", "### Second call: to confirm", ""] + [f"- {x}" for x in sc["to_confirm"]]
     return "\n".join(out) + "\n"
 
 

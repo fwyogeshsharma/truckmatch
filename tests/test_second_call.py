@@ -58,7 +58,7 @@ def test_the_terms_that_are_unclear_in_the_brief_are_not_spoken():
 
 
 def test_a_company_without_terms_only_asks_for_the_final_yes():
-    for company in ("Raydean", "Bajrang Wire", "Acme", ""):
+    for company in ("Bajrang Wire", "Acme", ""):
         co, _ = build_deal({**LOAD, "company": company}, "+919811111111", stage="book")
         assert co.second_call["groups"] == [] and len(co.outbox) == 1
         assert co.outbox[0].text.endswith("बुकिंग पक्की कर दें? हाँ या नहीं बोलिए।")
@@ -71,12 +71,12 @@ def test_the_first_call_is_unchanged():
 
 def test_the_md_has_the_second_call_terms_the_brief_and_what_to_confirm():
     text = companies.ensure_md("Berger").read_text(encoding="utf-8")
-    for must in ("## Second call", "book <number>", "₹300", "₹25", "₹275", "₹250 each", "₹500 daala", "80% and 20%", "₹1200",
+    for must in ("## Second call", "book <number>", "₹300", "₹25", "₹275", "₹250 each", "₹500 daala", "80% after loading", "₹1200",
                  "₹5000", "stopper", "300 rs givein by the truck driver", "tirpal 5000 penelty", "### Second call: to confirm",
                  "Who gets the ₹200"):
         assert must in text, must
     assert "## Load requirements log" in text
-    assert "## Second call" not in companies.ensure_md("Raydean").read_text(encoding="utf-8")
+    assert "## Second call" not in companies.ensure_md("Bajrang Wire").read_text(encoding="utf-8")
 
 
 def test_the_result_of_a_booking_call_is_told_without_a_price(monkeypatch):
@@ -90,3 +90,12 @@ def test_the_result_of_a_booking_call_is_told_without_a_price(monkeypatch):
     asyncio.run(api.call_result(api.CallResult(number="+919811111111", result="x", booked=True, price=32000)))
     assert said[0].startswith("+919811111111 accepted the terms: booking confirmed.") and "₹" not in said[0]
     assert "accepted at ₹32,000" in said[1]
+
+
+def test_raydean_second_call_tells_the_owner_loading_and_unloading_can_take_2_to_4_days():
+    groups = companies.second_call_groups("Raydean")
+    assert len(groups) == 1 and "दो से चार दिन" in groups[0]
+    assert companies.second_call_groups("Bajrang Wire") == []                      # no terms yet: only the final yes
+    companies.sync_standing("Raydean")
+    text = companies.md_path("Raydean").read_text(encoding="utf-8")
+    assert "## Second call" in text and "Loading and unloading can take 2 to 4 days." in text

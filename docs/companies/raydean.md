@@ -2,15 +2,17 @@
 
 ## Standing requirements
 
+- Second call (book <number>): the agent tells the owner that loading and unloading can take 2 to 4 days, then asks the final yes. Berger's terms do not apply here; more terms are added only when decided for Raydean.
 - Truck: open daala, half or full body, 17 to 40 feet.
 - Truck size is checked on the first call: an owner who names a size outside 17 to 40 feet, or a closed truck, is not taken.
-- Truck size is also asked for every load (form, chat, and again before a call) and must be 17 to 40 feet.
+- Truck size is also asked for every load (form, chat, and again before a call) and must be 17 to 40 feet. It is the length of the truck body: the load provider picks it in the form's Body length (feet) box or tells it in the chat.
+- On the first call the agent says the size the load needs and asks the owner how many feet his truck is; if it is right it tells him the goods and the weight, then the price.
 - No munshiyana. The agent says so when an owner asks.
-- Loading and unloading can take 2 to 4 days. After 24 hours, halting of ₹1500 is given. The agent says this when an owner asks about halting.
+- Loading and unloading can take 2 to 4 days. Halting: no charge for the first 24 hours after the vehicle reaches the plant; after that ₹1500 per day. The agent says this when an owner asks about halting.
 - The driver goes to the entry office and makes the entry there; the timing starts from the entry.
 - Bilty is made after that.
-- No loading / unloading by the truck owner; it is done by Raydean's transporter (see 'To confirm').
-- No safety shoes / safety gear needed (see 'To confirm').
+- No loading / unloading charges are given by Raydean: it is all done by the plant. The agent says so when an owner asks.
+- No safety shoes or safety gear are needed. The agent says so when an owner asks.
 
 ### The brief as received (2026-12-28)
 
@@ -27,12 +29,11 @@ loading and unloading by the rolling radius (transporter)
 then billty
 ```
 
-### To confirm
+## Second call: the terms read before the booking is confirmed
 
-- "no loading unloading" and "loading and unloading by the rolling radius (transporter)": read as: the truck owner does not load or unload, Raydean's transporter does. Confirm. The agent says nothing about it until then.
-- "no shoes and safty needed": read as: safety shoes and gear are not required. Confirm. Not said on calls.
-- Halting ₹1500 after 24 hours: one time, or for each day after that? The agent does not say "per day".
-- 17 to 40 feet is the length of the truck body.
+Typed as `book <number>` in the chat. The agent reads these in parts, asks "ठीक है?" after each part and a final yes at the end. Only a clear yes goes on; a no, or two answers it cannot follow, ends the call and a person calls.
+
+1. Loading and unloading can take 2 to 4 days.
 
 ## Load requirements log
 
