@@ -10,6 +10,7 @@
 - On the first call the agent says the size the load needs and asks the owner how many ton and how many wheels his truck is; if it is right it tells him the goods and the weight, then the price.
 - Truck prices are revised every 6 months (rate sheet not recorded here yet).
 - If a 30 ton truck comes up in the conversation with a truck owner, update the field executive team: the load provider's chat gets a message with the owner's phone number (also logs/field_executive_alerts.jsonl).
+- Only a truck named as 30 ton alerts the team; a 14 wheel is accepted as a normal Berger truck and does not (confirmed by Berger).
 - Loading and unloading: ₹200 per ton, both, paid by Rolling Radius. The agent says this when an owner asks.
 
 ### The brief as received (2026-12-28)
@@ -22,17 +23,13 @@ If found 30 ton truck in conversation with the truck owner then update our field
 200 rs per ton loading and unloading both
 ```
 
-### To confirm
-
-- A 14 wheeler carries about 26-31 t, so it is almost a 30 ton truck. It is accepted as a 14 wheel because the brief says "12 - 14 wheel", and only a truck called "30 ton" alerts the field executive team. Should a 14 wheel also alert the team?
-
 ## Second call: the terms read before the booking is confirmed
 
 Typed as `book <number>` in the chat. The agent reads these in parts, asks "ठीक है?" after each part and a final yes at the end. Only a clear yes goes on; a no, or two answers it cannot follow, ends the call and a person calls.
 
-1. The driver gives ₹300 to the field executive: ₹25 for the field executive and ₹275 for Rolling Radius. If the floor is damaged a flat platform is needed: 5-6 plywood at ₹250 each, bought by the driver.
+1. The driver gives ₹300 to the field executive: ₹25 for the field executive and ₹275 for Rolling Radius. If the floor is damaged a flat platform is needed: 5-6 plywood at ₹250 each, bought by the driver. On return, ₹200 per plywood goes to the owner; our agent will tell the rest.
 2. Safety shoes (₹100) and a safety helmet (₹100) must be bought. ₹500 daala charge during unloading.
-3. Original driving licence, RC and Aadhaar card, physical or DigiLocker. No photo, no photocopy. TDS certificate: a photo or a print, either is fine. The vehicle must be insured, the loan EMI paid properly (no defaulter), no document expired. No intoxication.
+3. Original driving licence, RC and Aadhaar card, physical or DigiLocker. No photo, no photocopy. TDS certificate: a photo or a print, either is fine. The vehicle must be insured, the loan EMI paid properly (no defaulter), no document expired. No intoxication: the driver must not carry it and must not have taken it, and the Rolling Radius field executive checks.
 4. Payment: 80% after loading, once the loading slip is submitted, and 20% after the POD is received. About 6 hours once inside the factory, the same for unloading. No halting charge for the first 24 hours after the vehicle is inside the plant; after that ₹1200 per day halting from Rolling Radius.
 5. The driver must be at the loading point himself; it is his responsibility and he signs. No driving and no vehicle movement during loading and unloading. A stopper must be used. If the vehicle moves and the material is harmed, the damage cost is paid by the driver or the vehicle owner.
 6. ₹5000 penalty if the load is not covered properly with tarpaulin. Cash for food, diesel or other expenses can be asked for.
@@ -71,9 +68,7 @@ if you need cash for food other expences or deseal ask for it
 
 ### Second call: to confirm
 
-- Plywood: "on return 200 per plywood will be return to the main owner". Who gets the ₹200, the driver or the owner? Not said on the call until confirmed.
 - Who pays the ₹500 daala charge at unloading, and is it a separate charge from the ₹200 per ton (which Rolling Radius pays)? Read as the driver; the call says only that it is charged.
-- "no intoxication by rolling radius field executive": read as no intoxication for the driver. Confirm.
 
 ## Load requirements log
 

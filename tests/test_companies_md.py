@@ -60,7 +60,7 @@ def test_radian_questions_get_radians_own_spoken_answers():
 def test_bajrang_wire_requirements_are_the_ones_in_the_brief():
     assert companies.rules("Bajrang Wire")["numbers"] == {"halting": 1500, "hours": 24} and companies.slug("Bajrang Wire") == "bajrang-wire"
     text = companies.ensure_md("Bajrang Wire").read_text(encoding="utf-8")
-    for must in ("open body, 10 to 40 ton", "1 to 2 days", "₹1500", "Bajrang wires", "1500 haulting", "### To confirm"):
+    for must in ("open body, 10 to 40 ton", "1 to 2 days", "₹1500", "Bajrang wires", "1500 haulting", "₹1500 per day after 24 hours"):
         assert must in text, must
     assert companies.md_path("Bajrang Wire").name == "bajrang-wire.md"
 
@@ -84,7 +84,7 @@ def test_the_bajrang_lines_fill_and_say_only_what_the_brief_says():
     assert "दस से चालीस टन" in T["voice"]["q_truck_bajrang"]
     assert "एक से दो दिन" in T["voice"]["q_load_days_bajrang"]
     halt = T["voice"]["q_halting_bajrang"].format(open_q="", **n)
-    assert "चौबीस घंटे के बाद एक हज़ार पाँच सौ रुपये हॉल्टिंग" in halt and "प्रति दिन" not in halt and "रोज़" not in halt and "हर दिन" not in halt
+    assert "चौबीस घंटे के बाद हर दिन के एक हज़ार पाँच सौ रुपये हॉल्टिंग" in halt
 
 
 def test_the_spoken_lines_exist_and_fill():

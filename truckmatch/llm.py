@@ -287,7 +287,7 @@ T["voice"] = dict(T["hinglish"], **{
     # Bajrang Wire (docs/companies/bajrang-wire.md)
     "q_truck_bajrang": "ओपन बॉडी गाड़ी चाहिए, दस से चालीस टन की। {open_q}",
     "q_load_days_bajrang": "लोडिंग में एक से दो दिन और अनलोडिंग में भी एक से दो दिन लगते हैं। {open_q}",
-    "q_halting_bajrang": "{hours} घंटे के बाद {halting} रुपये हॉल्टिंग मिलेगा। {open_q}",
+    "q_halting_bajrang": "{hours} घंटे के बाद हर दिन के {halting} रुपये हॉल्टिंग मिलेगा। {open_q}",
     "q_halting": "लोडिंग-अनलोडिंग में दो से चार दिन लग सकते हैं। गाड़ी प्लांट पहुँचने के बाद पहले {hours} घंटे का कोई हॉल्टिंग नहीं है, उसके बाद हर दिन के {halting} रुपये हॉल्टिंग मिलेगा। {open_q}",
     "q_loading_radian": "लोडिंग-अनलोडिंग का कोई चार्ज हमारी तरफ़ से नहीं दिया जाएगा, सब कुछ प्लांट ख़ुद करता है। {open_q}",
     "q_safety_radian": "सेफ़्टी शूज़ या किसी सेफ़्टी गियर की ज़रूरत नहीं है। {open_q}",

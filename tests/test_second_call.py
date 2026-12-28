@@ -53,8 +53,8 @@ def test_berger_terms_are_read_in_parts_before_the_final_yes():
 
 def test_the_terms_that_are_unclear_in_the_brief_are_not_spoken():
     said = "".join(companies.second_call_groups("Berger"))
-    assert "दो सौ रुपये प्रति प्लाईवुड" not in said and "वापस" not in said           # who gets the ₹200 back: not said
-    assert "प्रति दिन" not in said and "रोज़" not in said                             # halting "per day": not said
+    assert "वापसी पर हर प्लाईवुड के दो सौ रुपये मालिक को मिलेंगे" in said and "बाक़ी जानकारी हमारा एजेंट बताएगा" in said  # confirmed
+    assert "डाला" not in said or "कौन देगा" not in said                               # who pays the ₹500 daala: still not said
 
 
 def test_a_company_without_terms_only_asks_for_the_final_yes():
@@ -73,7 +73,7 @@ def test_the_md_has_the_second_call_terms_the_brief_and_what_to_confirm():
     text = companies.ensure_md("Berger").read_text(encoding="utf-8")
     for must in ("## Second call", "book <number>", "₹300", "₹25", "₹275", "₹250 each", "₹500 daala", "80% after loading", "₹1200",
                  "₹5000", "stopper", "300 rs givein by the truck driver", "tirpal 5000 penelty", "### Second call: to confirm",
-                 "Who gets the ₹200"):
+                 "₹200 per plywood goes to the owner", "Who pays the ₹500 daala"):
         assert must in text, must
     assert "## Load requirements log" in text
     assert "## Second call" not in companies.ensure_md("Bajrang Wire").read_text(encoding="utf-8")

@@ -209,7 +209,7 @@ def test_wheels_and_tonnes_are_matched_as_on_indian_trucks():
     assert companies.pick_size("Berger", "10") == ("10 wheel", True) and companies.pick_size("Berger", "6 wheel")[0] == "6 wheel"
     assert companies.size_ok("Berger", "6 wheel") and companies.size_ok("Berger", "14 wheel") and not companies.size_ok("Berger", "16 wheel")
     md = companies.ensure_md("Berger").read_text(encoding="utf-8")
-    assert "14 wheeler carries about 26-31 t" in md and "6 wheel = 9 ton" in md
+    assert "a 14 wheel is accepted as a normal Berger truck and does not" in md and "6 wheel = 9 ton" in md
 
 
 def test_every_company_gets_the_same_three_boxes_narrowed_by_its_rule():

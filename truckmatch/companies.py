@@ -61,32 +61,30 @@ RULES = {
             "Truck prices are revised every 6 months (rate sheet not recorded here yet).",
             "If a 30 ton truck comes up in the conversation with a truck owner, update the field executive team: the "
             "load provider's chat gets a message with the owner's phone number (also logs/field_executive_alerts.jsonl).",
+            "Only a truck named as 30 ton alerts the team; a 14 wheel is accepted as a normal Berger truck and does not (confirmed by Berger).",
             "Loading and unloading: ₹200 per ton, both, paid by Rolling Radius. The agent says this when an owner asks.",
         ],
         "brief": ["truck with open body paint and putty both 25 TON IN GENERAL", "# 9TON 18TON AND 12 - 14 WHEEL",
                   "Berger truck prices in every 6 month",
                   "If found 30 ton truck in conversation with the truck owner then update our field executive team",
                   "200 rs per ton loading and unloading both"],
-        "to_confirm": [
-                       "A 14 wheeler carries about 26-31 t, so it is almost a 30 ton truck. It is accepted as a 14 wheel because the "
-                       "brief says \"12 - 14 wheel\", and only a truck called \"30 ton\" alerts the field executive team. Should a 14 wheel "
-                       "also alert the team?"],
+        "to_confirm": [],
         "second_call": {
             "groups": [
                 {"en": ["The driver gives ₹300 to the field executive: ₹25 for the field executive and ₹275 for Rolling Radius.",
-                        "If the floor is damaged a flat platform is needed: 5-6 plywood at ₹250 each, bought by the driver."],
+                        "If the floor is damaged a flat platform is needed: 5-6 plywood at ₹250 each, bought by the driver. On return, ₹200 per plywood goes to the owner; our agent will tell the rest."],
                  "hi": "ड्राइवर को फ़ील्ड एक्ज़ीक्यूटिव को तीन सौ रुपये देने होंगे। इसमें पच्चीस रुपये फ़ील्ड एक्ज़ीक्यूटिव के और दो सौ पचहत्तर रुपये रोलिंग रेडियस के होंगे। "
-                       "अगर फ़्लोर ख़राब हो, तो फ़्लैट प्लेटफ़ॉर्म चाहिए। उसके लिए पाँच-छह प्लाईवुड लगेंगे, दो सौ पचास रुपये का एक, जो ड्राइवर ख़रीदेगा।"},
+                       "अगर फ़्लोर ख़राब हो, तो फ़्लैट प्लेटफ़ॉर्म चाहिए। उसके लिए पाँच-छह प्लाईवुड लगेंगे, दो सौ पचास रुपये का एक, जो ड्राइवर ख़रीदेगा। वापसी पर हर प्लाईवुड के दो सौ रुपये मालिक को मिलेंगे, बाक़ी जानकारी हमारा एजेंट बताएगा।"},
                 {"en": ["Safety shoes (₹100) and a safety helmet (₹100) must be bought.",
                         "₹500 daala charge during unloading."],
                  "hi": "सेफ़्टी शूज़ सौ रुपये के और सेफ़्टी हेलमेट सौ रुपये का ख़रीदना होगा। अनलोडिंग के समय पाँच सौ रुपये डाला चार्ज लगेगा।"},
                 {"en": ["Original driving licence, RC and Aadhaar card, physical or DigiLocker. No photo, no photocopy.",
                         "TDS certificate: a photo or a print, either is fine.",
                         "The vehicle must be insured, the loan EMI paid properly (no defaulter), no document expired.",
-                        "No intoxication."],
+                        "No intoxication: the driver must not carry it and must not have taken it, and the Rolling Radius field executive checks."],
                  "hi": "ओरिजिनल ड्राइविंग लाइसेंस, आरसी और आधार कार्ड चाहिए, फ़िज़िकल या डिजिलॉकर में। फ़ोटो या फ़ोटोकॉपी नहीं चलेगी। "
                        "टीडीएस सर्टिफ़िकेट की फ़ोटो या प्रिंट, कुछ भी चलेगा। गाड़ी का इंश्योरेंस होना चाहिए, लोन की ईएमआई सही चल रही हो, डिफ़ॉल्टर न हों, "
-                       "और कोई भी काग़ज़ एक्सपायर नहीं होना चाहिए। नशा बिल्कुल नहीं चलेगा।"},
+                       "और कोई भी काग़ज़ एक्सपायर नहीं होना चाहिए। ड्राइवर के पास कोई नशा नहीं होना चाहिए और उसने नशा किया भी नहीं होना चाहिए। रोलिंग रेडियस का फ़ील्ड एक्ज़ीक्यूटिव इसकी जाँच करेगा।"},
                 {"en": ["Payment: 80% after loading, once the loading slip is submitted, and 20% after the POD is received.",
                         "About 6 hours once inside the factory, the same for unloading. No halting charge for the first 24 hours after the vehicle is inside the plant; after that ₹1200 per day halting from Rolling Radius."],
                  "hi": "पेमेंट दो हिस्सों में होगा: अस्सी प्रतिशत लोडिंग के बाद, लोडिंग स्लिप जमा करने पर, और बीस प्रतिशत पीओडी मिलने के बाद। फ़ैक्ट्री के अंदर जाने के बाद लोडिंग में करीब छह घंटे लग सकते हैं, अनलोडिंग में भी इतने ही। "
@@ -102,9 +100,7 @@ RULES = {
             ],
             "brief": ['Second call', '', '300 rs givein by the truck driver to field executive ( rolling radius) ( 300 = 25 to field exectutive + 275 rolling radius)', 'flat platform is needed in case of Floor damage ( 250Rs per plyboard 5-6 plywood if damage ) purchased by the truck driver on return 200 per plywood will be return to the main owner', 'Need to purchase safty shoes 100rs', 'safty helmet 100rs', '500rs daala charge during unloading', '', 'precautions', 'original driving licences and RC and Addhar card physical or digilocker (no photo no photocopy)', 'no intoxication by rolling radius field excutive', 'TDS certicfication photo print any can work for proof', 'insurence needed for that vehicle', 'loan emi should be proper not a defaulter', 'no expiration of any documents', '80%-20% payment', '', '*****', 'It might need 6hours when entered inside factory same for the unloading and if they take more then 24 hours then 1200 rs as haulting charge by rolling radius', '', 'driver should be present in front of loading point its his responsablity he needs to sign it', '', 'Do not drive when loading and unloading vehicle movement is not aloowed and this will be given by driver or vehicle owner', 'need to use stoper while loading  and unloading', '', 'penelty whiole covering the load using tirpal 5000 penelty if not done propely', 'if you need cash for food other expences or deseal ask for it'],
             "to_confirm": [
-                "Plywood: \"on return 200 per plywood will be return to the main owner\". Who gets the ₹200, the driver or the owner? Not said on the call until confirmed.",
                 "Who pays the ₹500 daala charge at unloading, and is it a separate charge from the ₹200 per ton (which Rolling Radius pays)? Read as the driver; the call says only that it is charged.",
-                "\"no intoxication by rolling radius field executive\": read as no intoxication for the driver. Confirm.",
             ],
         },
     },
@@ -163,12 +159,10 @@ RULES = {
             "On the first call the agent says the size the load needs and asks the owner how many ton and how many wheels his "
             "truck is; if it is right it tells him the goods and the weight, then the price.",
             "Loading takes 1 to 2 days and unloading takes 1 to 2 days. The agent says this when an owner asks how long it takes.",
-            "Halting: ₹1500 after 24 hours. The agent says only this; it does not say \"per day\" (see 'To confirm').",
+            "Halting: ₹1500 per day after 24 hours. The agent says this when an owner asks about halting.",
         ],
         "brief": ["Bajrang wires", "open body 10ton - 40 ton", "loading unloading 1-2 days", "1500 haulting"],
-        "to_confirm": [
-            "Halting ₹1500 after 24 hours: one time, or for each day after that? The agent does not say \"per day\".",
-        ],
+        "to_confirm": [],
     },
 }
 
