@@ -1,3 +1,7 @@
+import os
+
+os.environ["TRUCKMATCH_DB"] = "off"        # tests never write into the real database (tests/test_db.py uses its own)
+
 import pytest
 
 

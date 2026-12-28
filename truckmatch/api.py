@@ -26,6 +26,7 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 from pathlib import Path
 
 from fastapi import FastAPI, File, Request, UploadFile, HTTPException, WebSocket, WebSocketDisconnect
@@ -47,6 +48,7 @@ from . import chat_record
 from .ingest import DATE_WORD, TYPE_GIVEN, WEIGHT, parse_weight, find_material, missing_for_load, normalise_truck_type, parse_date
 from .chat_answer import answer as chat_answer, is_question
 from .calls import CallQueue, book_command_of, call_numbers, command_of, listed_trucks
+from . import db
 from .schemas import TRUCK_TYPES, Load
 from .ws import ConnectionManager
 
@@ -205,6 +207,9 @@ GO_AHEAD = ["ok", "okay", "go", "go ahead", "proceed", "continue", "no problem",
 _pending: dict[str, dict] = {}     # chat key -> {"load_id", "missing": [...], "held": [call commands]}
 
 
+SIZE_WORDS = re.compile(r"\b\d+(?:\.\d+)?\s*(?:ton|tons|tonne|tonnes|t|wheel|wheels|wheeler|chakka|chakke|feet|ft|foot)\b|\b(?:number|no\.?|option)\s*\d\b",
+                        re.I)
+
 COMPANY = "company missing"        # in a pending list: the load provider has 2-3 companies and has not said which one
 
 
@@ -217,10 +222,12 @@ SIZE = "truck size missing"        # in a pending list: the company takes only s
 
 
 def _size_ask(company: str, bad: str = "") -> str:
-    opts = companies.size_options(company)
+    opts, usual = companies.size_options(company), companies.default_size(company)
     return ((f"{bad} is not a truck size {company} takes. " if bad else "")
-            + f"Which truck size for this {company} load? {company} takes {companies.size_note(company)} (open body). "
-            "Reply with the number or the size:\n" + "\n".join(f"{i}. {o}" for i, o in enumerate(opts, 1)))
+            + f"Which truck size (ton) for this {company} load? It is needed before a call. {company} takes "
+            f"{companies.size_note(company)} (open body). "
+            + (f"The usual is {usual}: reply yes to use it, or choose another.\n" if usual else "Reply with the number or the size:\n")
+            + "\n".join(f"{i}. {o}" for i, o in enumerate(opts, 1)))
 
 
 def _need_size(ck: str, deal, say: bool = True) -> None:
@@ -238,15 +245,18 @@ def _need_size(ck: str, deal, say: bool = True) -> None:
         co._send(_split(ck)[0], "shipper", L.load_id, p["size_ask"], deal)
 
 
-def _said(missing: list[str]) -> str:
-    return "; ".join(DEFAULT_SAID[m] for m in missing if m not in (COMPANY, SIZE))
+def _said(missing: list[str], company: str = "") -> str:
+    """What will be used for what was not given. A company with usual goods (Berger: paint and putty) says them."""
+    usual = companies.rules(company).get("goods") if company else ""
+    return "; ".join((f"goods ({usual} will be used)" if m == "goods missing" and usual else DEFAULT_SAID[m])
+                     for m in missing if m not in (COMPANY, SIZE))
 
 
-def _missing_note(missing: list[str], companies: list[str] | None = None, size_ask: str = "") -> str:
+def _missing_note(missing: list[str], companies: list[str] | None = None, size_ask: str = "", company: str = "") -> str:
     """What is left to say. A company and a truck size cannot be skipped with "ok": the call needs them."""
     out = []
-    if _said(missing):
-        out.append("Not given: " + _said(missing) + ". Send them to add, e.g. 'container tomorrow paint', or reply ok "
+    if _said(missing, company):
+        out.append("Not given: " + _said(missing, company) + ". Send them to add, e.g. 'container tomorrow paint', or reply ok "
                    "to go ahead like this. I will ask again before any call.")
     if COMPANY in missing and companies:
         out.append(_company_ask(companies))
@@ -296,6 +306,11 @@ def _release(ck: str, p: dict, deal, phone: str):
     if COMPANY in p["missing"]:
         co._send(phone, "shipper", deal.load.load_id, _company_ask(p.get("companies") or company_choices(phone)), deal)
         return []
+    if SIZE in p["missing"] and companies.default_size(deal.load.company):      # "yes": the company's usual truck size
+        usual = companies.default_size(deal.load.company)
+        deal.load.truck_size = usual
+        p["missing"].remove(SIZE)
+        co._send(phone, "shipper", deal.load.load_id, f"Truck size: {usual} (the usual for {deal.load.company}).", deal)
     if SIZE in p["missing"]:
         co._send(phone, "shipper", deal.load.load_id, p.get("size_ask") or _size_ask(deal.load.company), deal)
         return []
@@ -307,7 +322,7 @@ def _remind_missing(ck: str, text: str, deal) -> None:
     missing = missing_for_load(text, deal.load.material)
     if missing:
         _pending[ck] = {"load_id": deal.load.load_id, "missing": missing, "held": []}
-        co._send(_split(ck)[0], "shipper", deal.load.load_id, _missing_note(missing), deal)
+        co._send(_split(ck)[0], "shipper", deal.load.load_id, _missing_note(missing, company=deal.load.company), deal)
     else:
         _pending.pop(ck, None)
 
@@ -364,6 +379,7 @@ def _repost(ck: str, deal, details: dict):
     shown, before = _last_list(ck), len(co.outbox)
     deal = co.post_load(L, lang=deal.lang)
     _link(ck, deal)
+    db.save_load(deal.load)
     co.outbox[before:] = [m for m in co.outbox[before:] if m.text != shown]
     return deal
 
@@ -409,7 +425,7 @@ def _complete_pending(ck: str, text: str) -> list | None:
             co._send(phone, "shipper", deal.load.load_id, f"Company: {pick}.", deal)
             _need_size(ck, deal, say=False)                   # this company's sizes: asked next, if the load has none
             if p["missing"]:
-                co._send(phone, "shipper", deal.load.load_id, _missing_note(p["missing"], size_ask=p.get("size_ask", "")), deal)
+                co._send(phone, "shipper", deal.load.load_id, _missing_note(p["missing"], size_ask=p.get("size_ask", ""), company=deal.load.company), deal)
                 return []
             return _pending.pop(ck)["held"]
     if SIZE in p["missing"] and COMPANY not in p["missing"] and not CHANGE.search(text):
@@ -418,11 +434,15 @@ def _complete_pending(ck: str, text: str) -> list | None:
             deal.load.truck_size = size
             p["missing"].remove(SIZE)
             co._send(phone, "shipper", deal.load.load_id, f"Truck size: {size}.", deal)
-            if p["missing"]:
-                co._send(phone, "shipper", deal.load.load_id, _missing_note(p["missing"]), deal)
-                return []
-            return _pending.pop(ck)["held"]
-        if looks:                                             # a size, but not one this company takes
+            rest = SIZE_WORDS.sub(" ", text, count=1)          # "25 ton , paint": the 25 ton is the truck, "paint" the goods
+            details = _details_in(rest, phone) if rest.strip(" ,.;") else {}
+            if not details:
+                if p["missing"]:
+                    co._send(phone, "shipper", deal.load.load_id, _missing_note(p["missing"], company=deal.load.company), deal)
+                    return []
+                return _pending.pop(ck)["held"]
+            text = rest                                         # on to the details below (goods, date, truck type)
+        elif looks:                                           # a size, but not one this company takes
             p["size_ask"] = _size_ask(deal.load.company, text.strip()[:20])
             co._send(phone, "shipper", deal.load.load_id, p["size_ask"], deal)
             return []
@@ -433,13 +453,13 @@ def _complete_pending(ck: str, text: str) -> list | None:
         L = deal.load
         added = "Added: " + ", ".join(SAID_AS[k](L) for k in details if k in SAID_AS) + "."
         if p["missing"] and not _says_go_ahead(text):
-            co._send(phone, "shipper", L.load_id, added + " " + _missing_note(p["missing"], p.get("companies"), p.get("size_ask", "")), deal)
+            co._send(phone, "shipper", L.load_id, added + " " + _missing_note(p["missing"], p.get("companies"), p.get("size_ask", ""), L.company), deal)
             return []
         co._send(phone, "shipper", L.load_id, added, deal)
     elif not _says_go_ahead(text):
         return None
-    elif _said(p["missing"]):
-        co._send(phone, "shipper", deal.load.load_id, "OK, going ahead: " + _said(p["missing"]) + ".", deal)
+    elif _said(p["missing"], deal.load.company):
+        co._send(phone, "shipper", deal.load.load_id, "OK, going ahead: " + _said(p["missing"], deal.load.company) + ".", deal)
     return _release(ck, p, deal, phone)
 
 
@@ -700,6 +720,7 @@ def _post_load(ck: str, rec, text: str, lang: str, remind: bool = True):
         rec.truck_size = companies.size_in_request(text)    # "14 wheel", "25 ton truck" said in the posting
     deal = co.post_load(rec, lang=lang)
     _link(ck, deal)
+    db.save_load(deal.load)                                 # kept in the database: route, weight, size, company, goods
     if remind:
         _remind_missing(ck, text, deal)
     else:
@@ -958,6 +979,20 @@ def restore() -> int:
 @app.on_event("startup")
 def _restore_on_start():
     log.info("chat restored: %d load(s)", restore())
+    threading.Thread(target=_copy_old_data_to_database, daemon=True).start()
+
+
+def _copy_old_data_to_database():
+    """Once, in the background: the users (SQLite) and the chats saved as files before the database are copied into it."""
+    try:
+        from .users import _db as users_db
+        for row in users_db().execute("SELECT phone, name, role, company, registered_at FROM users").fetchall():
+            db.save_user(dict(row))
+        n = db.backfill_chats(chat_record.DIR)
+        if n:
+            log.info("database: %d old chat line(s) copied in", n)
+    except Exception:
+        log.exception("copying the old users and chats into the database failed")
 
 
 async def _handle_text_ws(phone: str, text: str, name: str = "", chat: str = "main"):
@@ -1086,12 +1121,13 @@ async def _request_call(ck: str, text: str, command: str) -> dict:
     p = _pending.get(ck)
     if p and p["load_id"] in co.deals:                  # truck type / date / goods not settled: ask first
         p["held"].append((text, command))
-        said = ("Before calling: " + _said(p["missing"]) + ". Send them, or reply ok to call like this." if _said(p["missing"])
+        pc = co.deals[p["load_id"]].load.company
+        said = ("Before calling: " + _said(p["missing"], pc) + ". Send them, or reply ok to call like this." if _said(p["missing"], pc)
                 else "Before calling:")
         if COMPANY in p["missing"]:
-            said = (said + "\n\n" if _said(p["missing"]) else said + " ") + _company_ask(p.get("companies") or company_choices(phone))
+            said = (said + "\n\n" if _said(p["missing"], pc) else said + " ") + _company_ask(p.get("companies") or company_choices(phone))
         elif SIZE in p["missing"]:
-            said = (said + "\n\n" if _said(p["missing"]) else said + " ") + p.get("size_ask", "")
+            said = (said + "\n\n" if _said(p["missing"], pc) else said + " ") + p.get("size_ask", "")
         await _tell(phone, said, chat)
         return done
     mine = _chat_deals(ck)
@@ -1146,9 +1182,26 @@ async def _request_call(ck: str, text: str, command: str) -> dict:
 
 
 @app.get("/call/next")
-def next_call():
-    """Polled by voice/agent/dial_watch.py. Hands each request out once."""
-    return call_queue.take() or {"number": None}
+async def next_call():
+    """Polled by voice/agent/dial_watch.py. Hands each request out once. A price call to an owner who agreed a price on this
+    route in the last 90 days carries that price as his ceiling ("owner_cap"): the agent never goes above it."""
+    item = call_queue.take()
+    if not item:
+        return {"number": None}
+    load = item.get("load") or {}
+    cap = None
+    if item.get("stage", "call") == "call" and load.get("origin"):
+        cap = db.owner_price_cap(item["number"], load["origin"], load["destination"], load.get("weight_tonnes") or 0)
+    if cap:
+        item["owner_cap"] = cap
+        if call_queue._out is not None:
+            call_queue._out["owner_cap"] = cap
+        phone, chat = _split(call_queue.requester)
+        await _tell(phone, f"{item['number']} agreed ₹{cap['last_price']:,.0f} on this route on {cap['agreed_on']} "
+                           f"(₹{cap['per_ton']:,.0f} per ton). The most the agent will give him now is ₹{cap['amount']:,.0f}.", chat)
+    if call_queue._out is not None:                     # one database row for this call; its result fills it in
+        call_queue._out["db_id"] = db.call_started({**item, "requester": call_queue.requester})
+    return item
 
 
 class CallResult(BaseModel):
@@ -1157,11 +1210,22 @@ class CallResult(BaseModel):
     booked: bool = False
     price: float | None = None
     big_truck: int = 0                                  # a flagged truck size (30 ton) the owner named on the call
+    turns: list[dict] = []                              # every line of the call: {"who": "owner" | "agent", "text", "t"}
+    duration_secs: float | None = None
+    call_id: str = ""
+    trace: dict = {}                                    # the whole conversation as the voice laptop recorded it
+    late: bool = False                                  # a report that could not be sent at the time: only saved, nothing else
 
 
 @app.post("/call/result")
 async def call_result(r: CallResult):
+    if r.late:                                          # an old call reported now: kept, the calls on now are not touched
+        db.call_finished(None, r.number, r.result, r.booked, r.price, r.big_truck, r.duration_secs, r.call_id, r.turns,
+                         r.trace.get("load") if r.trace else None, r.trace or None)
+        return {"ok": True, "saved": True}
     item = dict(call_queue._out or {})
+    db.call_finished(item.get("db_id"), r.number, r.result, r.booked, r.price, r.big_truck, r.duration_secs, r.call_id,
+                     r.turns, item.get("load"), r.trace or None)
     dropped = call_queue.finished(r.booked)
     if r.booked and r.price is None:                    # the second call: no price is said; the terms were accepted
         text = f"{r.number} accepted the terms: booking confirmed. {dropped} remaining call(s) cancelled."
@@ -1209,6 +1273,7 @@ def register(body: RegisterBody):
     if body.role not in ("load_provider", "vehicle_provider"):
         raise HTTPException(400, "role must be 'load_provider' or 'vehicle_provider'")
     result = reg_user(phone, body.name, body.role, body.company, body.company2, body.company3)
+    db.save_user(result)
     result["trial"] = trial_status(phone)
     _with_company_info(result)
     return result
@@ -1257,12 +1322,74 @@ def my_default_company(body: DefaultCompanyBody, request: Request):
     return user
 
 
+def _logged_in(request: Request) -> dict:
+    user = authenticate(request.headers.get("authorization", ""))
+    if not user:
+        raise HTTPException(401, "Invalid or missing token")
+    return user
+
+
+# ---------------------------------------------------------------- history from the database (calls, prices, what owners said)
+@app.get("/history/route")
+def history_route(request: Request, origin: str, destination: str, company: str = ""):
+    """What this route cost last time: the latest bookings, the last price and the price per ton (last / average / lowest / highest)."""
+    _logged_in(request)
+    return db.route_history(origin, destination, company)
+
+
+@app.get("/history/owner/{number}")
+def history_owner(request: Request, number: str):
+    """A truck owner's earlier calls and what he said on them (newest first)."""
+    _logged_in(request)
+    return db.owner_history(number)
+
+
+@app.get("/calls")
+def calls_list(request: Request, load_id: str = "", number: str = "", company: str = "", result: str = "", limit: int = 50):
+    _logged_in(request)
+    return db.list_calls(load_id, number, company, result, max(1, min(limit, 200)))
+
+
+@app.get("/calls/summary")
+def calls_summary(request: Request, company: str = ""):
+    _logged_in(request)
+    return db.summary(company)
+
+
+@app.get("/calls/{call_row}/trace")
+def calls_trace(request: Request, call_row: int):
+    """The whole recorded conversation of one call: every turn, what was understood, why the agent said each line."""
+    _logged_in(request)
+    return db.call_trace(call_row) or {}
+
+
+@app.get("/calls/{call_row}/turns")
+def calls_turns(request: Request, call_row: int):
+    _logged_in(request)
+    return db.call_turns(call_row)
+
+
+@app.get("/me/chat-history")
+def my_chat_history(request: Request, deleted: bool = False):
+    """The chats of the logged-in user, kept in the database (deleted ones too if deleted=true)."""
+    user = _logged_in(request)
+    return db.user_chats(user["phone"], deleted)
+
+
+@app.get("/me/chat-history/{chat}")
+def my_chat_lines(request: Request, chat: str, cleared: bool = False):
+    """Every line of one chat of the logged-in user. Only his own: the login decides, not the URL."""
+    user = _logged_in(request)
+    return db.chat_messages(user["phone"], chat_record.safe_chat(chat), include_cleared=cleared)
+
+
 @app.get("/me")
 def me(request: Request):
     token = request.headers.get("authorization", "")
     user = authenticate(token)
     if not user:
         raise HTTPException(401, "Invalid or missing token")
+    db.save_user(user)                                  # the login is kept in the database with its chats
     user["trial"] = trial_status(user["phone"])
     _with_company_info(user)
     return user

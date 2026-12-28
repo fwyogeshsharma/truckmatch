@@ -58,12 +58,38 @@ async def report_result(backend: str, body: dict) -> bool:
     for wait in (0, 2, 5, 10):
         await asyncio.sleep(wait)
         try:
-            async with httpx.AsyncClient(timeout=10) as c:
+            async with httpx.AsyncClient(timeout=30) as c:
                 (await c.post(backend.rstrip("/") + "/call/result", json=body)).raise_for_status()
             return True
         except httpx.HTTPError as e:
             logger.warning(f"could not report the result: {e!r}")
+    keep_unsent(body)                                    # the conversation is not lost: it is sent when the server is back
     return False
+
+
+UNSENT = Path("logs") / "unsent_reports"
+
+
+def keep_unsent(body: dict) -> None:
+    try:
+        UNSENT.mkdir(parents=True, exist_ok=True)
+        (UNSENT / f"{int(time.time())}_{str(body.get('number', ''))[-10:]}.json").write_text(
+            json.dumps(body, ensure_ascii=False, default=str), encoding="utf-8")
+    except OSError as e:
+        logger.warning(f"could not keep the report: {e!r}")
+
+
+async def send_unsent(backend: str) -> None:
+    """Reports that could not be sent earlier (the server was off): sent now, marked late, then removed."""
+    for f in sorted(UNSENT.glob("*.json")) if UNSENT.exists() else []:
+        try:
+            body = {**json.loads(f.read_text(encoding="utf-8")), "late": True}
+            async with httpx.AsyncClient(timeout=30) as c:
+                (await c.post(backend.rstrip("/") + "/call/result", json=body)).raise_for_status()
+            f.unlink()
+            logger.info(f"sent the saved report {f.name}")
+        except (httpx.HTTPError, ValueError, OSError):
+            return                                       # server still not there: try again later
 
 
 async def handle(a, number: str, ears: Ears, mouth: Mouth) -> dict:
@@ -117,7 +143,31 @@ async def handle(a, number: str, ears: Ears, mouth: Mouth) -> dict:
     d = json.loads((folder / "trace.json").read_text(encoding="utf-8"))
     result = d.get("call_result") or d.get("thread_state") or "ended"
     return {"result": "hung up before deciding" if result == "open" else str(result),
-            "booked": bool(d.get("booked")), "price": d.get("price"), "big_truck": d.get("big_truck") or 0}
+            "booked": bool(d.get("booked")), "price": d.get("price"), "big_truck": d.get("big_truck") or 0,
+            "duration_secs": d.get("duration_secs"), "call_id": str(d.get("call_id") or ""),
+            "turns": _turns(d), "trace": _trace(d)}
+
+
+def _turns(d: dict) -> list[dict]:
+    """Every line of the call in order: the owner's words (with what was understood from them) and the agent's (with why)."""
+    owner_turns = iter(d.get("turns", []))
+    out = []
+    for e in d.get("events", []):
+        if e.get("who") not in ("owner", "agent") or not e.get("text"):
+            continue
+        t = {"who": e["who"], "text": e["text"], "t": e.get("t")}
+        if e["who"] == "agent" and e.get("why"):
+            t["why"] = e["why"]
+        if e["who"] == "owner":
+            turn = next(owner_turns, None) or {}
+            t["meta"] = {k: turn[k] for k in ("understood", "owner_said", "state_after") if turn.get(k) is not None}
+        out.append(t)
+    return out
+
+
+def _trace(d: dict) -> dict:
+    """The whole trace.json to keep (the audio files stay on the laptop; their names are in it)."""
+    return d
 
 
 async def one_number(a, request: dict, ears: Ears, mouth: Mouth):
@@ -128,7 +178,7 @@ async def one_number(a, request: dict, ears: Ears, mouth: Mouth):
     ALIVE.touch()
     try:
         a.deal = (build_deal(request["load"], number, request.get("name", ""), request.get("truck_no", ""),
-                           request.get("stage", "call"))
+                           request.get("stage", "call"), (request.get("owner_cap") or {}).get("amount"))
                   if request.get("load") else None)
         await sim_call.prepare(ears, mouth, a.deal)
         if a.dial_at:
@@ -137,6 +187,8 @@ async def one_number(a, request: dict, ears: Ears, mouth: Mouth):
     except Exception as e:                                       # this number failed: the others are still called
         logger.exception(f"call failed: {e!r}")
     a.over = a.over or time.monotonic()
+    if isinstance(report.get("trace"), dict):             # the load and stage go with the conversation, so a late report can be filed
+        report["trace"] = {**report["trace"], "load": request.get("load"), "stage": request.get("stage", "call")}
     await report_result(a.backend, {"number": number, **report})
     print(f"Result: {report['result']}.", flush=True)
 
@@ -217,6 +269,7 @@ async def listen(a):
             except (httpx.HTTPError, ValueError) as e:
                 logger.warning(f"backend not reachable: {e}")
                 continue
+            await send_unsent(a.backend)                  # earlier calls whose report could not be sent
             if request.get("number"):
                 print(f"Call requested: {request['number']}. Opening the agent window.", flush=True)
                 ALIVE.touch()

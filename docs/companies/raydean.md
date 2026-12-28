@@ -31,7 +31,7 @@ then billty
 
 ## Second call: the terms read before the booking is confirmed
 
-Typed as `book <number>` in the chat. The agent reads these in parts, asks "ठीक है?" after each part and a final yes at the end. Only a clear yes goes on; a no, or two answers it cannot follow, ends the call and a person calls.
+Typed as `book <number>` in the chat. The agent reads these in parts, asks "ठीक है?" after each part and a final yes at the end. Only a clear yes goes on; a no, or two answers it cannot follow, ends the call and a person calls. It starts by saying how many terms and precautions there are and asking if the owner wants to listen before booking; if not, it goes straight to the final yes. No payment and no amount is said while the terms are read; an amount is said only if the owner asks.
 
 1. Loading and unloading can take 2 to 4 days.
 

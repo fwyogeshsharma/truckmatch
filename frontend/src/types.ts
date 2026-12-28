@@ -8,7 +8,7 @@ export interface User {
   default_company?: string;                 // the company new chats start with
   default_set?: boolean;                    // the user chose it ("set as default" in the load form)
   default_companies?: string[];
-  company_defaults?: Record<string, { goods?: string; truck_type?: string }>;
+  company_defaults?: Record<string, { goods?: string; truck_type?: string; truck_ton?: string }>;
   company_sizes?: Record<string, CompanySizes>;    // companies that take only some truck sizes   // what the form starts with per company
   token: string;
   trial: TrialInfo;

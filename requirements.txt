@@ -13,3 +13,4 @@ httpx>=0.28.1
 geopy>=2.4
 anthropic>=2.20.0   # optional: enables Claude for understanding and phrasing
 pytest>=8.4.1
+psycopg[binary]>=3.2   # the local PostgreSQL (truckmatch/db.py)

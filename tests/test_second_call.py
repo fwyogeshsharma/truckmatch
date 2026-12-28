@@ -37,24 +37,29 @@ def test_a_booked_first_call_does_not_cancel_the_waiting_booking_calls():
     assert q.finished(booked=True) == 0 and len(q) == 1
 
 
-def test_berger_terms_are_read_in_parts_before_the_final_yes():
+def test_the_call_first_says_how_many_terms_and_asks_if_the_owner_wants_to_listen():
     co, tid = build_deal(LOAD, "+919811111111", "Ramesh", stage="book")
-    groups = companies.second_call_groups("Berger")
-    assert len(groups) == 6 and co.second_call == {"company": "Berger", "groups": groups}
+    groups, asks = companies.second_call_groups("Berger"), companies.second_call_asks("Berger")
+    assert len(groups) == 6 and co.second_call["groups"] == groups and co.second_call["asks"] == asks
     lines = [m.text for m in co.outbox]
-    assert len(lines) == 2 and "Berger" not in lines[0] and "पुणे से चेन्नई" in lines[0]
-    assert lines[1].startswith(groups[0]) and lines[1].endswith("ठीक है?")
+    assert len(lines) == 1 and "Berger" not in lines[0] and "पुणे से चेन्नई" in lines[0]
+    assert "छह शर्तें और सावधानियाँ" in lines[0] and "सुनना चाहेंगे" in lines[0]
     assert all(m.to == "+919811111111" and m.role == "carrier" for m in co.outbox)
-    assert "₹" not in "".join(lines) and "रुपये" in groups[0]
-    text = "".join(groups)
-    for must in ("तीन सौ", "दो सौ पचहत्तर", "पच्चीस", "दो सौ पचास", "सेफ़्टी शूज़", "पाँच सौ", "अस्सी प्रतिशत", "बारह सौ", "पाँच हज़ार", "स्टॉपर", "डिजिलॉकर"):
-        assert must in text, must
+    assert "₹" not in lines[0] and "रुपये" not in lines[0]
 
 
-def test_the_terms_that_are_unclear_in_the_brief_are_not_spoken():
+def test_no_payment_and_no_amount_is_said_while_the_terms_are_read():
     said = "".join(companies.second_call_groups("Berger"))
-    assert "वापसी पर हर प्लाईवुड के दो सौ रुपये मालिक को मिलेंगे" in said and "बाक़ी जानकारी हमारा एजेंट बताएगा" in said  # confirmed
-    assert "डाला" not in said or "कौन देगा" not in said                               # who pays the ₹500 daala: still not said
+    for no in ("रुपये", "₹", "प्रतिशत", "पेमेंट", "तीन सौ", "सौ ", "हज़ार", "पाँच सौ", "बारह सौ"):
+        assert no not in said, no
+    for must in ("मुंशियाना", "सेफ़्टी शूज़", "डाला चार्ज", "डिजिलॉकर", "नशा", "हॉल्टिंग चार्ज", "स्टॉपर", "तिरपाल", "पेनल्टी"):
+        assert must in said, must
+    asks = "".join(companies.second_call_asks("Berger"))                       # said only if the owner asks
+    for must in ("तीन सौ", "दो सौ पचहत्तर", "दो सौ पचास", "सौ रुपये के", "पाँच सौ", "बारह सौ", "पाँच हज़ार", "मालिक को मिलेंगे"):
+        assert must in asks, must
+    pay = companies.second_call_payment("Berger")
+    assert "अस्सी प्रतिशत लोडिंग के बाद" in pay and "बीस प्रतिशत पीओडी मिलने के बाद" in pay
+    assert "प्रतिशत" not in "".join(companies.second_call_groups("Raydean"))
 
 
 def test_a_company_without_terms_only_asks_for_the_final_yes():
@@ -71,9 +76,9 @@ def test_the_first_call_is_unchanged():
 
 def test_the_md_has_the_second_call_terms_the_brief_and_what_to_confirm():
     text = companies.ensure_md("Berger").read_text(encoding="utf-8")
-    for must in ("## Second call", "book <number>", "₹300", "₹25", "₹275", "₹250 each", "₹500 daala", "80% after loading", "₹1200",
-                 "₹5000", "stopper", "300 rs givein by the truck driver", "tirpal 5000 penelty", "### Second call: to confirm",
-                 "₹200 per plywood goes to the owner", "Who pays the ₹500 daala"):
+    for must in ("## Second call", "book <number>", "munshiyana", "₹300", "₹25", "₹275", "₹250 each", "daala charge", "80% after loading",
+                 "₹1200", "₹5000", "stopper", "300 rs givein by the truck driver", "tirpal 5000 penelty", "### Second call: to confirm",
+                 "₹200 per plywood goes to the owner", "Who pays the ₹500 daala", "wants to listen"):
         assert must in text, must
     assert "## Load requirements log" in text
     assert "## Second call" not in companies.ensure_md("Bajrang Wire").read_text(encoding="utf-8")
@@ -95,6 +100,8 @@ def test_the_result_of_a_booking_call_is_told_without_a_price(monkeypatch):
 def test_raydean_second_call_tells_the_owner_loading_and_unloading_can_take_2_to_4_days():
     groups = companies.second_call_groups("Raydean")
     assert len(groups) == 1 and "दो से चार दिन" in groups[0]
+    co, _ = build_deal({**LOAD, "company": "Raydean"}, "+919811111111", stage="book")
+    assert "एक शर्त है" in co.outbox[0].text and "सुनना चाहेंगे" in co.outbox[0].text
     assert companies.second_call_groups("Bajrang Wire") == []                      # no terms yet: only the final yes
     companies.sync_standing("Raydean")
     text = companies.md_path("Raydean").read_text(encoding="utf-8")

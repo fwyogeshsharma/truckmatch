@@ -3,6 +3,7 @@
 ## Standing requirements
 
 - Goods: paint and putty.
+- Default load values: paint and putty, open body, 25 ton. If the load is the same, the user says yes and the call goes; the form starts with these and the chat offers them (the truck ton is always required).
 - Truck: open body. 25 ton in general; also 9 ton, 18 ton and 12-14 wheeler.
 - Truck size is checked on the first call: only a 9 ton (6 wheel), 18 ton (10 wheel), 25 ton (12 wheel), 30 ton or 14 wheel open body goes on. A 30 ton is needed sometimes, so it is taken, and the field executive team is told.
 - Truck size is also asked for every load (form, chat, and again before a call) and must be one of those.
@@ -25,14 +26,16 @@ If found 30 ton truck in conversation with the truck owner then update our field
 
 ## Second call: the terms read before the booking is confirmed
 
-Typed as `book <number>` in the chat. The agent reads these in parts, asks "ठीक है?" after each part and a final yes at the end. Only a clear yes goes on; a no, or two answers it cannot follow, ends the call and a person calls.
+Typed as `book <number>` in the chat. The agent reads these in parts, asks "ठीक है?" after each part and a final yes at the end. Only a clear yes goes on; a no, or two answers it cannot follow, ends the call and a person calls. It starts by saying how many terms and precautions there are and asking if the owner wants to listen before booking; if not, it goes straight to the final yes. No payment and no amount is said while the terms are read; an amount is said only if the owner asks.
 
-1. The driver gives ₹300 to the field executive: ₹25 for the field executive and ₹275 for Rolling Radius. If the floor is damaged a flat platform is needed: 5-6 plywood at ₹250 each, bought by the driver. On return, ₹200 per plywood goes to the owner; our agent will tell the rest.
-2. Safety shoes (₹100) and a safety helmet (₹100) must be bought. ₹500 daala charge during unloading.
+1. The driver gives the field executive the munshiyana. If the floor is damaged a flat platform is needed: 5-6 plywood, bought by the driver. Our agent will tell the rest about the plywood. _If asked: The munshiyana is ₹300 (₹25 for the field executive, ₹275 for Rolling Radius). Plywood is ₹250 each, and on return ₹200 per plywood goes to the owner._
+2. Safety shoes and a safety helmet must be bought. There is a daala charge during unloading. _If asked: Safety shoes ₹100, safety helmet ₹100, daala charge ₹500 during unloading._
 3. Original driving licence, RC and Aadhaar card, physical or DigiLocker. No photo, no photocopy. TDS certificate: a photo or a print, either is fine. The vehicle must be insured, the loan EMI paid properly (no defaulter), no document expired. No intoxication: the driver must not carry it and must not have taken it, and the Rolling Radius field executive checks.
-4. Payment: 80% after loading, once the loading slip is submitted, and 20% after the POD is received. About 6 hours once inside the factory, the same for unloading. No halting charge for the first 24 hours after the vehicle is inside the plant; after that ₹1200 per day halting from Rolling Radius.
+4. About 6 hours once inside the factory, the same for unloading. No halting charge for the first 24 hours after the vehicle is inside the plant; after that there is a halting charge from Rolling Radius. _If asked: After 24 hours, ₹1200 per day halting from Rolling Radius._
 5. The driver must be at the loading point himself; it is his responsibility and he signs. No driving and no vehicle movement during loading and unloading. A stopper must be used. If the vehicle moves and the material is harmed, the damage cost is paid by the driver or the vehicle owner.
-6. ₹5000 penalty if the load is not covered properly with tarpaulin. Cash for food, diesel or other expenses can be asked for.
+6. There is a penalty if the load is not covered properly with tarpaulin. Cash for food, diesel or other expenses can be asked for. _If asked: The tarpaulin penalty is ₹5000._
+
+If the owner asks how the payment is made (first or second call): 80% after loading, once the loading slip is submitted, and 20% after the POD is received. The first call also says it once the truck is right.
 
 ### The second-call brief as received (2026-12-28)
 
@@ -77,3 +80,5 @@ One row for each load posted for this company, written when the company was set 
 | Date | Load | Route | Weight | Truck | Goods | Pickup | Posted by |
 |---|---|---|---|---|---|---|---|
 | 2026-12-28 | L-110765d6 | Lucknow → Kanpur | 12 t | open body | paint | 28 Dec 2026 | aman |
+| 2026-12-28 | L-1e9d1fb6 | Lucknow → Kanpur | 12 t | open body | general | 28 Dec 2026 | aman |
+| 2026-12-28 | LX-0093 | Pune → Chennai | 25 t | open body | paint | 28 Dec 2026 | Ravi |

@@ -44,6 +44,8 @@ def write_line(phone: str, chat: str, who: str, text: str) -> None:
         f.parent.mkdir(parents=True, exist_ok=True)
         with f.open("a", encoding="utf-8") as out:
             out.write(json.dumps({"at": _now(), "who": who, "text": text}, ensure_ascii=False) + "\n")
+        from . import db
+        db.save_message(phone, safe_chat(chat), who, text)
     except OSError:
         log.exception("chat line not saved")
 
@@ -82,6 +84,8 @@ def save(phone: str, chat: str, title: str, draft: dict | None, pending: dict | 
         tmp.replace(f)                                  # never a half-written file
     except OSError:
         log.exception("chat state not saved")
+    from . import db
+    db.save_chat(phone, safe_chat(chat), title, rec, rec["loads"][-1]["load"] if rec["loads"] else None)
 
 
 def _read(f: Path) -> dict | None:
@@ -111,6 +115,8 @@ def load_all() -> list[tuple[str, str, dict]]:
 
 def archive(phone: str, chat: str, lines_only: bool = False) -> None:
     """Clear (lines_only) or delete a chat: its files move to logs/chats/<phone>/deleted/, never erased."""
+    from . import db
+    db.archive_chat(phone, safe_chat(chat), lines_only)
     user, chat = DIR / _user(phone), safe_chat(chat)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     for ext in ((".jsonl",) if lines_only else (".jsonl", ".json")):

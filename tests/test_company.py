@@ -280,7 +280,7 @@ def test_a_default_company_is_saved_and_new_chats_start_with_it_without_asking(d
     c, h = TestClient(api.app), {"authorization": r["token"]}
     me = c.get("/me", headers=h).json()
     assert me["default_company"] == "Berger" and me["default_set"] is False
-    assert me["company_defaults"]["Berger"] == {"goods": "paint and putty", "truck_type": "open_body"}
+    assert me["company_defaults"]["Berger"] == {"goods": "paint and putty", "truck_type": "open_body", "truck_ton": "25 ton"}
     assert me["company_defaults"]["Raydean"] == {"truck_type": "open_body"}
     out = c.put("/me/default-company", headers=h, json={"company": "raydean"}).json()
     assert out["default_company"] == "Raydean" and out["default_set"] is True

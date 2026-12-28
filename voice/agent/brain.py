@@ -44,7 +44,8 @@ class TruckMatchBrain(FrameProcessor):
         self.call_result = None               # how the call ended, when it was not a booking / plain no
         # The second call ("book <number>"): the company's terms are read in parts, each part answered, then a final yes.
         self.second = getattr(co, "second_call", None)       # {"company", "groups"} or None (the first call)
-        self.part = 0                         # the part whose question is open; len(groups) = the final yes
+        # -1 = "do you want to listen to the terms?"; 0.. = the part whose question is open; len(groups) = the final yes
+        self.part = -1 if self.second and self.second["groups"] else 0
         self.unclear = 0
         self.accepted = False
         # The first call: before a yes or a price is taken, the owner says he has the truck wanted (size and type).
@@ -110,6 +111,8 @@ class TruckMatchBrain(FrameProcessor):
     def _part_line(self) -> str:
         """The open question of the second call: the next part of the terms, or the final yes."""
         groups = self.second["groups"]
+        if self.part < 0:
+            return T["voice"]["book_listen_q"]
         if self.part < len(groups):
             return f"{groups[self.part]} {T['voice']['book_ok']}"
         return T["voice"]["book_final" if groups else "book_final_plain"]
@@ -124,15 +127,23 @@ class TruckMatchBrain(FrameProcessor):
             await self._say(T["voice"]["voice_go_on"], "owner: wait")
         elif intent == "repeat":
             await self._say(self._part_line(), f"owner didn't hear: part {self.part + 1} again")
+        elif self._asks_amount(text, intent):                      # an amount / the payment: said only because he asked
+            await self._say(self._ask_line(text), f"second call: asked about the amount / payment (part {self.part + 1})")
         elif decision == "accept":
             self.unclear = 0
-            if self.part >= len(self.second["groups"]):           # the final yes
+            if self.part < 0:                                      # "yes, I will listen": the first part
+                self.part = 0
+                await self._say(self._part_line(), "yes: listens to the terms (part 1)")
+            elif self.part >= len(self.second["groups"]):           # the final yes
                 self.accepted = True
                 await self._say(T["voice"]["book_done"], "final yes: booking confirmed")
                 await self._hang_up("terms accepted")
             else:
                 self.part += 1
                 await self._say(self._part_line(), f"yes: next part ({self.part + 1})")
+        elif decision == "reject" and self.part < 0:                # does not want to listen: the final yes is asked
+            self.unclear, self.part = 0, len(self.second["groups"])
+            await self._say(T["voice"]["book_skip"], "no to listening: asks the final yes")
         elif decision == "reject":
             self.call_result = "terms not accepted: a person calls"
             await self._say(T["voice"]["book_declined"], "owner said no to the terms")
@@ -145,6 +156,24 @@ class TruckMatchBrain(FrameProcessor):
                 await self._hang_up(self.call_result)
             else:
                 await self._say(T["voice"]["book_tell" if intent else "open_yes_no"], "second call: answer is a question / unclear")
+
+    AMOUNT_WORDS = ["kitna", "kitne", "kitni", "how much", "amount", "rate", "charge", "कितना", "कितने", "कितनी", "रुपये", "रुपए",
+                    "पैसे", "पैसा", "चार्ज", "रेट", "रकम"]
+    PAY_WORDS = ["payment", "पेमेंट", "भुगतान", "paisa kaise", "paise kaise", "पैसे कैसे", "पैसा कैसे", "कैसे मिलेगा", "कब मिलेगा"]
+
+    def _asks_amount(self, text: str, intent) -> bool:
+        low = (text or "").lower()
+        if self.part < 0 or self.part >= len(self.second["groups"]):
+            return False
+        return (any(w in low for w in self.PAY_WORDS) and bool(self.second.get("payment"))) or \
+               (any(w in low for w in self.AMOUNT_WORDS) and bool(self.second["asks"][self.part]))
+
+    def _ask_line(self, text: str) -> str:
+        """The amount of the open part, or how the payment is made, then the same question again."""
+        low = (text or "").lower()
+        ans = (self.second["payment"] if any(w in low for w in self.PAY_WORDS) and self.second.get("payment")
+               else self.second["asks"][self.part])
+        return f"{ans} {T['voice']['book_ok']}"
 
     async def _truck_step(self, text: str, decision: str, reading: dict) -> bool:
         """True if this reply was used up by the truck question (nothing goes to the Coordinator yet)."""
@@ -198,7 +227,10 @@ class TruckMatchBrain(FrameProcessor):
         """His truck is right: now he is told what the material is and how heavy (the load's own words)."""
         L = self._thread()[0].load
         known = len((L.material or "").strip()) > 1 and L.material.strip().lower() not in ("general", "none", "na", "n/a")
-        await self._say(self._line("truck_ok_tell" if known else "truck_ok_tell_unknown"), "truck right: tell the material and weight")
+        line = self._line("truck_ok_tell" if known else "truck_ok_tell_unknown")
+        if companies.voice_key(L.company, "payment", ""):          # e.g. Berger: how the payment is made, said on the first call
+            line += " " + T["voice"]["pay_berger"]
+        await self._say(line, "truck right: tell the material, weight and how the payment is made")
 
     async def _truck_no_fit(self):
         self.call_result = "truck does not match"

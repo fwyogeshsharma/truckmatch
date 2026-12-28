@@ -6,7 +6,7 @@ interface Props {
   companies: string[];                       // what a load can be for: the default company, then the user's own
   defaultCompany: string;                    // preselected
   defaultSet: boolean;                       // the user chose it with "Set as default" (not just the built-in first one)
-  companyDefaults: Record<string, { goods?: string; truck_type?: string }>;    // what the form starts with, per company
+  companyDefaults: Record<string, { goods?: string; truck_type?: string; truck_ton?: string }>;    // what the form starts with, per company
   companySizes: Record<string, CompanySizes>;                                  // companies that take only some truck sizes
   onSubmit: (form: LoadFormFields, makeDefault: boolean) => void;
   onClose: () => void;
@@ -53,7 +53,7 @@ export default function LoadForm({ companies, defaultCompany, defaultSet, compan
   };
   const pickCompany = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const company = e.target.value, d = companyDefaults[company] || {};
-    setF({ ...f, company, truck_ton: "", truck_wheels: "", truck_feet: "", ...(touched.has("goods") ? {} : { goods: d.goods || "" }),
+    setF({ ...f, company, truck_ton: d.truck_ton || "", truck_wheels: "", truck_feet: "", ...(touched.has("goods") ? {} : { goods: d.goods || "" }),
       ...(touched.has("truck_type") ? {} : { truck_type: d.truck_type || "open_body" }) });
     setAsDefault(defaultSet && company === defaultCompany);          // the box shows whether THIS company is the default
   };

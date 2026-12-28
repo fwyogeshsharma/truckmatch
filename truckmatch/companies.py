@@ -45,12 +45,15 @@ RULES = {
         "goods": "paint and putty",
         "truck_type": "open_body",
         "alert_tonnes": [30],
+        "default_size": "25 ton",                     # the usual truck: "25 TON IN GENERAL" (brief); the user may say yes to it
         "truck_sizes": {"tonnes": [9, 18, 25, 30], "wheels": [6, 10, 12, 14], "types": ["open_body"], "ask": "q_have_truck_berger",
                         "options": ["9 ton", "18 ton", "25 ton", "30 ton", "12 wheel", "14 wheel"]},
         "numbers": {"labour": 200},
-        "voice": {"details": [(LABOUR_WORDS, "q_labour")]},
+        "voice": {"payment": "q_payment_berger", "details": [(LABOUR_WORDS, "q_labour")]},
         "standing": [
             "Goods: paint and putty.",
+            "Default load values: paint and putty, open body, 25 ton. If the load is the same, the user says yes and the call "
+            "goes; the form starts with these and the chat offers them (the truck ton is always required).",
             "Truck: open body. 25 ton in general; also 9 ton, 18 ton and 12-14 wheeler.",
             "Truck size is checked on the first call: only a 9 ton (6 wheel), 18 ton (10 wheel), 25 ton (12 wheel), 30 ton or "
             "14 wheel open body goes on. A 30 ton is needed sometimes, so it is taken, and the field executive team is told.",
@@ -70,14 +73,20 @@ RULES = {
                   "200 rs per ton loading and unloading both"],
         "to_confirm": [],
         "second_call": {
+            # Nothing about money is said while the terms are read (no payment, no amount). "ask_hi" is said only when the owner
+            # asks about the amount in that part; "pay_hi" when he asks how the payment is made.
+            "pay_hi": "पेमेंट दो हिस्सों में होगा: अस्सी प्रतिशत लोडिंग के बाद, लोडिंग स्लिप जमा करने पर, और बीस प्रतिशत पीओडी मिलने के बाद।",
             "groups": [
-                {"en": ["The driver gives ₹300 to the field executive: ₹25 for the field executive and ₹275 for Rolling Radius.",
-                        "If the floor is damaged a flat platform is needed: 5-6 plywood at ₹250 each, bought by the driver. On return, ₹200 per plywood goes to the owner; our agent will tell the rest."],
-                 "hi": "ड्राइवर को फ़ील्ड एक्ज़ीक्यूटिव को तीन सौ रुपये देने होंगे। इसमें पच्चीस रुपये फ़ील्ड एक्ज़ीक्यूटिव के और दो सौ पचहत्तर रुपये रोलिंग रेडियस के होंगे। "
-                       "अगर फ़्लोर ख़राब हो, तो फ़्लैट प्लेटफ़ॉर्म चाहिए। उसके लिए पाँच-छह प्लाईवुड लगेंगे, दो सौ पचास रुपये का एक, जो ड्राइवर ख़रीदेगा। वापसी पर हर प्लाईवुड के दो सौ रुपये मालिक को मिलेंगे, बाक़ी जानकारी हमारा एजेंट बताएगा।"},
-                {"en": ["Safety shoes (₹100) and a safety helmet (₹100) must be bought.",
-                        "₹500 daala charge during unloading."],
-                 "hi": "सेफ़्टी शूज़ सौ रुपये के और सेफ़्टी हेलमेट सौ रुपये का ख़रीदना होगा। अनलोडिंग के समय पाँच सौ रुपये डाला चार्ज लगेगा।"},
+                {"en": ["The driver gives the field executive the munshiyana.",
+                        "If the floor is damaged a flat platform is needed: 5-6 plywood, bought by the driver. Our agent will tell the rest about the plywood."],
+                 "hi": "ड्राइवर को फ़ील्ड एक्ज़ीक्यूटिव को मुंशियाना देना होगा। अगर फ़्लोर ख़राब हो, तो फ़्लैट प्लेटफ़ॉर्म चाहिए। उसके लिए पाँच-छह प्लाईवुड लगेंगे, जो ड्राइवर ख़रीदेगा। प्लाईवुड की बाक़ी जानकारी हमारा एजेंट बताएगा।",
+                 "ask_en": "The munshiyana is ₹300 (₹25 for the field executive, ₹275 for Rolling Radius). Plywood is ₹250 each, and on return ₹200 per plywood goes to the owner.",
+                 "ask_hi": "मुंशियाना तीन सौ रुपये है, इसमें पच्चीस रुपये फ़ील्ड एक्ज़ीक्यूटिव के और दो सौ पचहत्तर रुपये रोलिंग रेडियस के। प्लाईवुड दो सौ पचास रुपये का एक है, और वापसी पर हर प्लाईवुड के दो सौ रुपये मालिक को मिलेंगे।"},
+                {"en": ["Safety shoes and a safety helmet must be bought.",
+                        "There is a daala charge during unloading."],
+                 "hi": "सेफ़्टी शूज़ और सेफ़्टी हेलमेट ख़रीदना होगा। अनलोडिंग के समय डाला चार्ज लगेगा।",
+                 "ask_en": "Safety shoes ₹100, safety helmet ₹100, daala charge ₹500 during unloading.",
+                 "ask_hi": "सेफ़्टी शूज़ सौ रुपये के, सेफ़्टी हेलमेट सौ रुपये का, और अनलोडिंग के समय पाँच सौ रुपये डाला चार्ज।"},
                 {"en": ["Original driving licence, RC and Aadhaar card, physical or DigiLocker. No photo, no photocopy.",
                         "TDS certificate: a photo or a print, either is fine.",
                         "The vehicle must be insured, the loan EMI paid properly (no defaulter), no document expired.",
@@ -85,18 +94,22 @@ RULES = {
                  "hi": "ओरिजिनल ड्राइविंग लाइसेंस, आरसी और आधार कार्ड चाहिए, फ़िज़िकल या डिजिलॉकर में। फ़ोटो या फ़ोटोकॉपी नहीं चलेगी। "
                        "टीडीएस सर्टिफ़िकेट की फ़ोटो या प्रिंट, कुछ भी चलेगा। गाड़ी का इंश्योरेंस होना चाहिए, लोन की ईएमआई सही चल रही हो, डिफ़ॉल्टर न हों, "
                        "और कोई भी काग़ज़ एक्सपायर नहीं होना चाहिए। ड्राइवर के पास कोई नशा नहीं होना चाहिए और उसने नशा किया भी नहीं होना चाहिए। रोलिंग रेडियस का फ़ील्ड एक्ज़ीक्यूटिव इसकी जाँच करेगा।"},
-                {"en": ["Payment: 80% after loading, once the loading slip is submitted, and 20% after the POD is received.",
-                        "About 6 hours once inside the factory, the same for unloading. No halting charge for the first 24 hours after the vehicle is inside the plant; after that ₹1200 per day halting from Rolling Radius."],
-                 "hi": "पेमेंट दो हिस्सों में होगा: अस्सी प्रतिशत लोडिंग के बाद, लोडिंग स्लिप जमा करने पर, और बीस प्रतिशत पीओडी मिलने के बाद। फ़ैक्ट्री के अंदर जाने के बाद लोडिंग में करीब छह घंटे लग सकते हैं, अनलोडिंग में भी इतने ही। "
-                       "गाड़ी प्लांट के अंदर पहुँचने के बाद पहले चौबीस घंटे का कोई हॉल्टिंग चार्ज नहीं है। उसके बाद हर दिन के बारह सौ रुपये हॉल्टिंग रोलिंग रेडियस देगा।"},
+                {"en": ["About 6 hours once inside the factory, the same for unloading.",
+                        "No halting charge for the first 24 hours after the vehicle is inside the plant; after that there is a halting charge from Rolling Radius."],
+                 "hi": "फ़ैक्ट्री के अंदर जाने के बाद लोडिंग में करीब छह घंटे लग सकते हैं, अनलोडिंग में भी इतने ही। "
+                       "गाड़ी प्लांट के अंदर पहुँचने के बाद पहले चौबीस घंटे का कोई हॉल्टिंग चार्ज नहीं है। उसके बाद रोलिंग रेडियस की तरफ़ से हॉल्टिंग चार्ज मिलेगा।",
+                 "ask_en": "After 24 hours, ₹1200 per day halting from Rolling Radius.",
+                 "ask_hi": "चौबीस घंटे के बाद हर दिन के बारह सौ रुपये हॉल्टिंग रोलिंग रेडियस देगा।"},
                 {"en": ["The driver must be at the loading point himself; it is his responsibility and he signs.",
                         "No driving and no vehicle movement during loading and unloading. A stopper must be used.",
                         "If the vehicle moves and the material is harmed, the damage cost is paid by the driver or the vehicle owner."],
                  "hi": "लोडिंग पॉइंट पर ड्राइवर को ख़ुद मौजूद रहना है, ये उसकी ज़िम्मेदारी है, और उसे साइन करना होगा। "
                        "लोडिंग और अनलोडिंग के समय गाड़ी नहीं चलानी है, गाड़ी हिलानी नहीं है। स्टॉपर ज़रूर लगाना है। अगर गाड़ी हिली और माल को नुकसान हुआ, तो नुकसान का पैसा ड्राइवर या गाड़ी मालिक देगा।"},
-                {"en": ["₹5000 penalty if the load is not covered properly with tarpaulin.",
+                {"en": ["There is a penalty if the load is not covered properly with tarpaulin.",
                         "Cash for food, diesel or other expenses can be asked for."],
-                 "hi": "तिरपाल से माल ठीक से नहीं ढका गया, तो पाँच हज़ार रुपये की पेनल्टी लगेगी। खाने, डीज़ल या दूसरे ख़र्च के लिए कैश चाहिए हो तो माँग सकते हैं।"},
+                 "hi": "तिरपाल से माल ठीक से नहीं ढका गया तो पेनल्टी लगेगी। खाने, डीज़ल या दूसरे ख़र्चे के लिए कैश माँगा जा सकता है।",
+                 "ask_en": "The tarpaulin penalty is ₹5000.",
+                 "ask_hi": "तिरपाल की पेनल्टी पाँच हज़ार रुपये है।"},
             ],
             "brief": ['Second call', '', '300 rs givein by the truck driver to field executive ( rolling radius) ( 300 = 25 to field exectutive + 275 rolling radius)', 'flat platform is needed in case of Floor damage ( 250Rs per plyboard 5-6 plywood if damage ) purchased by the truck driver on return 200 per plywood will be return to the main owner', 'Need to purchase safty shoes 100rs', 'safty helmet 100rs', '500rs daala charge during unloading', '', 'precautions', 'original driving licences and RC and Addhar card physical or digilocker (no photo no photocopy)', 'no intoxication by rolling radius field excutive', 'TDS certicfication photo print any can work for proof', 'insurence needed for that vehicle', 'loan emi should be proper not a defaulter', 'no expiration of any documents', '80%-20% payment', '', '*****', 'It might need 6hours when entered inside factory same for the unloading and if they take more then 24 hours then 1200 rs as haulting charge by rolling radius', '', 'driver should be present in front of loading point its his responsablity he needs to sign it', '', 'Do not drive when loading and unloading vehicle movement is not aloowed and this will be given by driver or vehicle owner', 'need to use stoper while loading  and unloading', '', 'penelty whiole covering the load using tirpal 5000 penelty if not done propely', 'if you need cash for food other expences or deseal ask for it'],
             "to_confirm": [
@@ -195,7 +208,7 @@ def voice_key(company: str, intent: str, text: str) -> str | None:
         Raydean, "मुंशियाना लगेगा क्या"           -> q_munshiyana
         Berger, "हमाली कौन देगा"                -> q_labour"""
     v, low = rules(company).get("voice", {}), (text or "").lower()
-    if intent in ("truck", "truck_size") and v.get(intent):
+    if intent in ("truck", "truck_size", "payment") and v.get(intent):
         return v[intent]
     if intent == "other_detail":
         for words, key, *also in v.get("details", []):                  # also: a second list that must hit too
@@ -476,15 +489,35 @@ TABLE = ("| Date | Load | Route | Weight | Truck | Goods | Pickup | Posted by |\
          "|---|---|---|---|---|---|---|---|\n")
 
 
+def default_size(company: str) -> str:
+    """The company's usual truck size ("25 ton"), or "" if none is set or it is not one the company takes."""
+    d = rules(company).get("default_size", "")
+    return d if d and size_ok(company, d) else ""
+
+
 def form_defaults(company: str) -> dict:
-    """What the load form starts with for this company: {"goods": ..., "truck_type": ...} (only what the company set)."""
+    """What the load form starts with for this company: goods, truck type and the usual truck ton (only what is set)."""
     r = rules(company)
-    return {k: r[k] for k in ("goods", "truck_type") if r.get(k)}
+    out = {k: r[k] for k in ("goods", "truck_type") if r.get(k)}
+    d = default_size(company)
+    if d.endswith(" ton"):
+        out["truck_ton"] = d
+    return out
 
 
 def second_call_groups(company: str) -> list[str]:
     """What the agent reads on the second (booking) call, in parts: the company's terms in Hindi. [] = none recorded."""
     return [g["hi"] for g in rules(company).get("second_call", {}).get("groups", [])]
+
+
+def second_call_asks(company: str) -> list[str]:
+    """For each part of the terms: what is said only if the owner asks about the amount in that part ("" = none)."""
+    return [g.get("ask_hi", "") for g in rules(company).get("second_call", {}).get("groups", [])]
+
+
+def second_call_payment(company: str) -> str:
+    """What is said on the second call only if the owner asks how the payment is made ("" = nothing recorded)."""
+    return rules(company).get("second_call", {}).get("pay_hi", "")
 
 
 def _standing(company: str) -> str:
@@ -501,8 +534,14 @@ def _standing(company: str) -> str:
         out += ["", "## Second call: the terms read before the booking is confirmed", "",
                 "Typed as `book <number>` in the chat. The agent reads these in parts, asks \"ठीक है?\" after each part and a final "
                 "yes at the end. Only a clear yes goes on; a no, or two answers it cannot follow, ends the call and a person calls.", ""]
+        out[-2:-1] = [out[-2] + " It starts by saying how many terms and precautions there are and asking if the owner wants to "
+                      "listen before booking; if not, it goes straight to the final yes. No payment and no amount is said while the "
+                      "terms are read; an amount is said only if the owner asks."]
         for n, g in enumerate(sc["groups"], 1):
-            out += [f"{n}. " + " ".join(g["en"])]
+            out += [f"{n}. " + " ".join(g["en"]) + (f" _If asked: {g['ask_en']}_" if g.get("ask_en") else "")]
+        if sc.get("pay_hi"):
+            out += ["", "If the owner asks how the payment is made (first or second call): 80% after loading, once the loading slip is "
+                    "submitted, and 20% after the POD is received. The first call also says it once the truck is right."]
         if sc.get("brief"):
             out += ["", "### The second-call brief as received (2026-12-28)", "", "```", *sc["brief"], "```"]
         if sc.get("to_confirm"):

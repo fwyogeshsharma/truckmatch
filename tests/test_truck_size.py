@@ -146,7 +146,7 @@ def test_a_load_for_berger_without_a_size_asks_for_one_and_holds_the_call(monkey
     monkeypatch.setattr(api, "call_queue", CallQueue())
     ck, deal = _post(monkeypatch, "+919811200001", "Berger")
     assert api.SIZE in api._pending[ck]["missing"] and deal.load.truck_size == ""
-    assert any("Which truck size for this Berger load?" in m.text and "2. 18 ton" in m.text for m in api.co.outbox)
+    assert any("Which truck size (ton) for this Berger load?" in m.text and "2. 18 ton" in m.text for m in api.co.outbox)
     asyncio.run(api._request_call(ck, "call 9876543210", "one"))
     assert len(api.call_queue) == 0 and "Before calling" in told[-1] and "Which truck size" in told[-1]
     for text, command in api._complete_pending(ck, "20 ton"):                 # a size Berger does not take: asked again
@@ -159,8 +159,8 @@ def test_a_load_for_berger_without_a_size_asks_for_one_and_holds_the_call(monkey
     assert q["number"] == "+919876543210" and q["load"]["truck_size"] == "18 ton"
 
 
-def test_ok_does_not_skip_the_truck_size(monkeypatch):
-    ck, deal = _post(monkeypatch, "+919811200002", "Berger")
+def test_ok_does_not_skip_the_truck_size_when_the_company_has_no_usual_one(monkeypatch):
+    ck, deal = _post(monkeypatch, "+919811200002", "Raydean")
     held = api._complete_pending(ck, "ok")
     assert held == [] and deal.load.truck_size == "" and api.SIZE in api._pending[ck]["missing"]
 
@@ -311,3 +311,41 @@ def test_bajrang_wire_goods_are_not_preset_so_a_post_without_goods_is_asked_befo
     deal = api._post_load(ck, L, "Pune to Chennai 25 ton open body today", "en")
     assert "goods missing" in api._pending[ck]["missing"]                        # asked again before any call
     assert api._pending[ck]["load_id"] == deal.load.load_id
+
+
+def test_berger_has_a_usual_truck_size_and_yes_uses_it_so_the_call_goes(monkeypatch):
+    assert companies.default_size("Berger") == "25 ton" and companies.default_size("Raydean") == "" and companies.default_size("Acme") == ""
+    assert companies.form_defaults("Berger")["truck_ton"] == "25 ton" and "truck_ton" not in companies.form_defaults("Raydean")
+    assert api._with_company_info({"phone": "+919800000091"})["company_defaults"]["Berger"]["truck_ton"] == "25 ton"
+    ck, deal = _post(monkeypatch, "+919811200091", "Berger", size="")
+    assert "The usual is 25 ton: reply yes to use it" in api._pending[ck]["size_ask"]
+    held = api._complete_pending(ck, "yes")                                   # "yes": the usual size, nothing else to say
+    assert deal.load.truck_size == "25 ton" and ck not in api._pending and held == []
+    assert any("Truck size: 25 ton (the usual for Berger)" in m.text for m in api.co.outbox)
+
+
+def test_ton_is_required_when_the_company_has_no_usual_size(monkeypatch):
+    ck, deal = _post(monkeypatch, "+919811200092", "Raydean", size="")
+    assert "Which truck size (ton)" in api._pending[ck]["size_ask"] and "usual" not in api._pending[ck]["size_ask"]
+    api._complete_pending(ck, "ok")                                           # "ok" cannot skip it: still asked
+    assert deal.load.truck_size == "" and api._pending[ck]["missing"] == [api.SIZE]
+
+
+def test_a_size_reply_that_also_names_the_goods_keeps_both_and_not_the_size_as_the_weight(monkeypatch):
+    # the chat: "sandila to kanpur", "12", company Berger, then "25 ton , paint"
+    ck, deal = _post(monkeypatch, "+919811200093", "Berger", size="")
+    deal.load.weight_tonnes, deal.load.material = 12, "general"
+    api._pending[ck] = {"load_id": deal.load.load_id, "missing": ["truck type missing", "date missing", "goods missing", api.SIZE],
+                        "held": [], "size_ask": api._pending[ck]["size_ask"]}
+    api._complete_pending(ck, "25 ton , paint")
+    L = api.co.deals[deal.load.load_id].load
+    assert L.truck_size == "25 ton" and L.weight_tonnes == 12                  # the 25 ton is the truck, not the weight
+    assert "paint" in L.material.lower()                                       # the goods in the same reply were taken
+    assert "goods missing" not in api._pending[ck]["missing"] and api.SIZE not in api._pending[ck]["missing"]
+
+
+def test_the_reminder_names_the_companys_usual_goods(monkeypatch):
+    note = api._missing_note(["truck type missing", "date missing", "goods missing"], company="Berger")
+    assert "goods (paint and putty will be used)" in note and "our team shares" not in note
+    assert "goods (the agent will tell owners that our team shares them)" in api._missing_note(["goods missing"], company="Raydean")
+    assert "our team shares" in api._said(["goods missing"])                      # no company yet: the general line

@@ -80,7 +80,7 @@ def listed_trucks(message: str) -> list[dict]:
     return out
 
 
-def build_deal(load: dict, number: str, name: str = "", truck_no: str = "", stage: str = "call"):
+def build_deal(load: dict, number: str, name: str = "", truck_no: str = "", stage: str = "call", owner_cap: float | None = None):
     """(Coordinator, truck_id) with the opening offer for this load waiting in the outbox, for one owner.
     stage "book" is the second call: no offer; the opening is the company's terms, read in parts (see companies.py)."""
     from . import companies
@@ -93,12 +93,18 @@ def build_deal(load: dict, number: str, name: str = "", truck_no: str = "", stag
     co.voice_phones.add(number)
     co.add_trucks([truck])
     co.post_load(L)
+    if owner_cap and stage != "book" and L.load_id in co.deals:       # what he agreed to last time is the most we pay him
+        deal = co.deals[L.load_id]
+        deal.ceiling = min(deal.ceiling, float(owner_cap)) if deal.ceiling else float(owner_cap)
+        co._trace("owner_cap", cap=float(owner_cap), ceiling=deal.ceiling, rule="his last agreed price on this route is his ceiling")
     if stage == "book":
         groups = companies.second_call_groups(L.company)
-        co.second_call = {"company": L.company, "groups": groups}
+        co.second_call = {"company": L.company, "groups": groups, "asks": companies.second_call_asks(L.company),
+                          "payment": companies.second_call_payment(L.company)}
         co.outbox = []
         facts = dict(origin=L.origin.title(), dest=L.destination.title(), company=L.company)
-        first = ([co._say("book_open", "voice", **facts), f"{groups[0]} {co._say('book_ok', 'voice')}"] if groups
+        from .hindi import amount_to_hindi_words
+        first = ([co._say("book_open_listen" if len(groups) > 1 else "book_open_listen_one", "voice", **facts, n=amount_to_hindi_words(len(groups), rupaye=False))] if groups
                  else [co._say("book_open_plain", "voice", **facts) + " " + co._say("book_final_plain", "voice")])
         co.outbox = [Message(number, "carrier", L.load_id, t.strip()) for t in first]
         return co, "T1"
