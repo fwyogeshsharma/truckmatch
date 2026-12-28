@@ -42,7 +42,8 @@ def build_context(co, phone: str, market: bool = False, load_ids: list[str] | No
         if load_ids is not None and L.load_id not in load_ids:    # an app chat: only that chat's load
             continue
         base = {"route": f"{L.origin.title()} to {L.destination.title()}", "weight_tonnes": L.weight_tonnes,
-                "truck_type": L.truck_type, "material": L.material, "pickup_date": L.pickup_date.isoformat()}
+                "truck_type": L.truck_type, "material": L.material, "pickup_date": L.pickup_date.isoformat(),
+                "truck_size": ", ".join(x for x in (L.truck_size, L.truck_wheels, L.truck_feet) if x)}
         if L.phone == phone:
             booked = co.trucks.get(d.booked_truck) if d.booked_truck else None
             mine_load.append({**base, "load_id": L.load_id, "state": d.state, "agreed_price_inr": d.price,
@@ -76,7 +77,8 @@ def facts_text(ctx: dict) -> str:
     """The context as plain sentences: a small model copies sentences, it paraphrases JSON and then adds to it."""
     lines = []
     for d in ctx["loads_I_posted"]:
-        t = (f"The user's load {d['load_id']}: {d['route']}, {d['weight_tonnes']} tonnes, {d['truck_type']} truck, "
+        t = (f"The user's load {d['load_id']}: {d['route']}, {d['weight_tonnes']} tonnes, {d['truck_type']} truck"
+             f"{', truck size ' + d['truck_size'] if d.get('truck_size') else ''}, "
              f"material {d['material'] or 'not given'}, pickup {date.fromisoformat(d['pickup_date']):%d %b %Y}. "
              f"Status: {STATE_MEANING.get(d['state'], d['state'])}. Trucks contacted so far: {d['trucks_contacted']}. "
              f"Agreed price: {_inr(d['agreed_price_inr'])}.")
@@ -96,6 +98,7 @@ def facts_text(ctx: dict) -> str:
 TOPICS = [
     ("contacted", ["kitne truck", "kitne trucks", "how many trucks", "kitni gaadiyon", "kitni gaadi", "kitni gadi", "kitne gaadi", "how many truck", "trucks contacted", "kitno se baat"]),
     ("booked_truck", ["kaun sa truck book", "kiska truck", "driver", "truck owner", "owner ka", "who is the truck", "which truck", "truck ka number", "kiski gaadi"]),
+    ("truck_size", ["truck size", "size of truck", "kitne wheel", "kitne chakke", "wheels", "wheeler", "kitne ton ka truck", "kaun si gaadi", "kitne feet"]),
     ("weight", ["tonne", "ton", "weight", "wajan", "vajan", "kitna maal"]),
     ("date", ["kab", "date", "when", "pickup", "loading kab", "tarikh"]),
     ("material", ["material", "kya maal", "what goods", "kya saman", "saman kya"]),
@@ -112,6 +115,8 @@ LINES = {
         "price_market": "No price agreed yet for your {route} load. The market rate now is {low} to {high}.",
         "price": "The agreed price for your {route} load is {price}.",
         "weight": "Your {route} load is {weight} tonnes.",
+        "truck_size": "The truck size for your {route} load is {size}.",
+        "truck_size_none": "No truck size was chosen for your {route} load.",
         "date": "Pickup for your {route} load is on {date}.",
         "material": "The material for your {route} load is {material}.",
         "material_none": "No material was given for your {route} load.",
@@ -134,6 +139,8 @@ LINES = {
         "price_market": "Aapke {route} load ka price abhi tay nahi hua. Abhi market rate {low} se {high} hai.",
         "price": "Aapke {route} load ka tay hua price {price} hai.",
         "weight": "Aapka {route} load {weight} ton ka hai.",
+        "truck_size": "Aapke {route} load ke liye truck size {size} hai.",
+        "truck_size_none": "Aapke {route} load ke liye truck size nahi chuna gaya.",
         "date": "Aapke {route} load ki pickup {date} ko hai.",
         "material": "Aapke {route} load ka maal {material} hai.",
         "material_none": "Aapke {route} load ka maal bataya nahi gaya hai.",
@@ -193,6 +200,8 @@ def exact_answer(data: dict, text: str) -> str | None:
                 m = d.get("market_rate_inr")
                 key = "price" if price else "price_market" if m else "price_none"
                 out.append(L[key].format(**f, low=f"₹{m[0]:,.0f}" if m else "", high=f"₹{m[1]:,.0f}" if m else ""))
+            elif t == "truck_size":
+                out.append(L["truck_size" if d.get("truck_size") else "truck_size_none"].format(**f, size=d.get("truck_size", "")))
             elif t == "material":
                 out.append(L["material" if (d["material"] or "").strip() else "material_none"].format(**f))
             elif t == "booked_truck":

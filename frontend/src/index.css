@@ -253,6 +253,14 @@ body {
 .lf-req { color: var(--danger, #d92d20); }
 .lf-opt { color: var(--text-muted); font-weight: 400; }
 .lf-hint { font-size: 12px; line-height: 1.3; color: var(--text-muted); }
+.lf-size { display: flex; flex-direction: column; gap: 6px; }
+.lf-size-boxes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.lf-bad { color: var(--danger, #d92d20); }
+@media (max-width: 520px) { .lf-size-boxes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lf-size-feet { grid-column: 1 / -1; } }
+.lf-size-hint { display: block; }
+.lf-size-title { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.lf-size .lf-field label { font-weight: 500; white-space: nowrap; }
+.lf-field .lf-check span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .lf-field input, .lf-field select, .lf-field textarea {
   box-sizing: border-box; width: 100%; min-width: 0; height: var(--lf-h); padding: 0 12px;
   border: 1px solid var(--border); border-radius: 8px; background: var(--white); color: var(--text);

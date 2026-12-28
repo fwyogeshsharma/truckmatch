@@ -324,6 +324,19 @@ def spoken_facts(facts: dict) -> dict:
         out["material"] = MATERIAL_HI.get(" ".join(out["material"].lower().split()), out["material"])
     if isinstance(out.get("days"), (int, float)) and out["days"] >= 1:
         out["days"] = amount_to_hindi_words(out["days"], rupaye=False)
+    sz = out.get("size")                    # "25 ton" / "25 ton, 12 wheel" / "20 feet" -> "पच्चीस टन, बारह चक्के" ...
+    if isinstance(sz, str):
+        words = []
+        for part in sz.split(","):
+            m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*(ton|wheel|feet)\s*", part.lower())
+            if not m:
+                words = []
+                break
+            n = float(m.group(1))
+            words.append((amount_to_hindi_words(n, rupaye=False) if n.is_integer() else m.group(1)) + " " +
+                         {"ton": "टन", "wheel": "चक्के", "feet": "फ़ुट"}[m.group(2)])
+        if words:
+            out["size"] = " और ".join(words)
     w = out.get("weight")
     if isinstance(w, (int, float)):
         out["weight"] = amount_to_hindi_words(w, rupaye=False) if float(w).is_integer() else str(w)

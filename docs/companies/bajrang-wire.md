@@ -4,6 +4,7 @@
 
 - Truck: open body, 10 to 40 ton.
 - Truck size is checked on the first call: an owner who names a size outside 10 to 40 ton, or a closed truck, is not taken.
+- Truck size is also asked for every load (form, chat, and again before a call) and must be 10 to 40 ton.
 - Loading and unloading take 1 to 2 days. The agent says this when an owner asks how long it takes.
 - Halting: ₹1500. The agent says only this (see 'To confirm').
 

@@ -4,6 +4,7 @@
 
 - Truck: open daala, half or full body, 17 to 40 feet.
 - Truck size is checked on the first call: an owner who names a size outside 17 to 40 feet, or a closed truck, is not taken.
+- Truck size is also asked for every load (form, chat, and again before a call) and must be 17 to 40 feet.
 - No munshiyana. The agent says so when an owner asks.
 - Loading and unloading can take 2 to 4 days. After 24 hours, halting of ₹1500 is given. The agent says this when an owner asks about halting.
 - The driver goes to the entry office and makes the entry there; the timing starts from the entry.

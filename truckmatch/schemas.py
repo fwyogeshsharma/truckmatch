@@ -40,6 +40,9 @@ class Load:
     notes: str = ""
     source: str = "manual"               # csv / xlsx / json / whatsapp ...
     company: str = ""                    # which of the shipper's companies this load is for (not named on a call)
+    truck_size: str = ""                 # the size a company with size rules checks: "25 ton", "14 wheel" or "20 feet"
+    truck_wheels: str = ""               # the form has a box each for ton, wheels and feet: what was chosen in the others
+    truck_feet: str = ""
 
     def __post_init__(self):
         if self.company.strip().lower() == "radian":       # the company is spelt Raydean; chats saved before that say Radian

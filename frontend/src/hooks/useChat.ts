@@ -148,6 +148,8 @@ export function useChat(token: string) {
     wsRef.current!.send(JSON.stringify({ type: "form", load: form, chat }));
     const parts = [`${form.from} → ${form.to}`, `${form.weight} t`, form.truck_type.replace("_", " "),
       form.date || "today", form.goods || "goods not given"];
+    const sizes = [form.truck_ton, form.truck_wheels, form.truck_feet].filter(Boolean);
+    if (sizes.length) parts.push(`truck size ${sizes.join(", ")}`);
     if (form.budget) parts.push(`budget ₹${form.budget}`);
     add(chat, line(chat, "out", "user", "Form: " + parts.join(", ")));
   }, [add]);

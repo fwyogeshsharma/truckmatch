@@ -4,7 +4,8 @@
 
 - Goods: paint and putty.
 - Truck: open body. 25 ton in general; also 9 ton, 18 ton and 12-14 wheeler.
-- Truck size is checked on the first call: only a 9, 18 or 25 ton or 12-14 wheel open body goes on (a 30 ton is not taken and is passed to the field executive team).
+- Truck size is checked on the first call: only a 9 ton (6 wheel), 18 ton (10 wheel), 25 ton (12 wheel) or 14 wheel open body goes on (a 30 ton is not taken and is passed to the field executive team).
+- Truck size is also asked for every load (form, chat, and again before a call) and must be one of those.
 - Truck prices are revised every 6 months (rate sheet not recorded here yet).
 - If a 30 ton truck comes up in the conversation with a truck owner, update the field executive team (logs/field_executive_alerts.jsonl).
 - Loading and unloading: ₹200 per ton, both. The agent says this when an owner asks.
@@ -22,6 +23,8 @@ If found 30 ton truck in conversation with the truck owner then update our field
 ### To confirm
 
 - ₹200 per ton for loading and unloading: who pays whom? The agent says only that it is fixed.
+- A 14 wheeler carries about 26-31 t, so it is almost a 30 ton truck, which the brief wants passed to the field executive team. It is accepted as a 14 wheel because the brief says "12 - 14 wheel", but no alert is raised for it. Should a 14 wheel also alert the team?
+- Truck sizes in tonnes and wheels are matched as 6 wheel = 9 ton, 10 wheel = 18 ton, 12 wheel = 25 ton, 14 wheel = about 30 ton (FR8, TruckGuru; it varies by model). Correct them if Berger counts differently.
 
 ## Second call: the terms read before the booking is confirmed
 

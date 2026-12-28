@@ -149,6 +149,7 @@ export default function ChatWindow({ user, onUser }: Props) {
             .filter((c, i, a): c is string => !!c && !!c.trim() && a.findIndex((x) => x?.toLowerCase() === c.toLowerCase()) === i)}
           defaultCompany={user.default_company || ""}
           companyDefaults={user.company_defaults || {}}
+          companySizes={user.company_sizes || {}}
           onClose={() => setShowForm(false)}
           defaultSet={!!user.default_set}
           onSubmit={(f, makeDefault) => {

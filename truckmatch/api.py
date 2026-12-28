@@ -213,18 +213,45 @@ def _company_ask(options: list[str]) -> str:
             + "\n".join(f"{i}. {c}" for i, c in enumerate(options, 1)))
 
 
+SIZE = "truck size missing"        # in a pending list: the company takes only some truck sizes and the load has none (or a wrong one)
+
+
+def _size_ask(company: str, bad: str = "") -> str:
+    opts = companies.size_options(company)
+    return ((f"{bad} is not a truck size {company} takes. " if bad else "")
+            + f"Which truck size for this {company} load? {company} takes {companies.size_note(company)} (open body). "
+            "Reply with the number or the size:\n" + "\n".join(f"{i}. {o}" for i, o in enumerate(opts, 1)))
+
+
+def _need_size(ck: str, deal, say: bool = True) -> None:
+    """A company with size rules: the load must name a truck size it takes. Asked (and the calls held) until it does."""
+    L = deal.load
+    if not L.company or not companies.has_size_rule(L.company) or companies.size_ok(L.company, L.truck_size):
+        return
+    bad = L.truck_size
+    L.truck_size = ""
+    p = _pending.setdefault(ck, {"load_id": L.load_id, "missing": [], "held": []})
+    if SIZE not in p["missing"]:
+        p["missing"].append(SIZE)
+    p["size_ask"] = _size_ask(L.company, bad)
+    if say:
+        co._send(_split(ck)[0], "shipper", L.load_id, p["size_ask"], deal)
+
+
 def _said(missing: list[str]) -> str:
-    return "; ".join(DEFAULT_SAID[m] for m in missing if m != COMPANY)
+    return "; ".join(DEFAULT_SAID[m] for m in missing if m not in (COMPANY, SIZE))
 
 
-def _missing_note(missing: list[str], companies: list[str] | None = None) -> str:
-    """What is left to say. A company cannot be skipped with "ok": the call says it."""
+def _missing_note(missing: list[str], companies: list[str] | None = None, size_ask: str = "") -> str:
+    """What is left to say. A company and a truck size cannot be skipped with "ok": the call needs them."""
     out = []
     if _said(missing):
         out.append("Not given: " + _said(missing) + ". Send them to add, e.g. 'container tomorrow paint', or reply ok "
                    "to go ahead like this. I will ask again before any call.")
     if COMPANY in missing and companies:
         out.append(_company_ask(companies))
+    elif SIZE in missing and size_ask:
+        out.append(size_ask)
     return "\n\n".join(out)
 
 
@@ -268,6 +295,9 @@ def _release(ck: str, p: dict, deal, phone: str):
     """The user is done with the questions: run the held calls, unless the company is still open."""
     if COMPANY in p["missing"]:
         co._send(phone, "shipper", deal.load.load_id, _company_ask(p.get("companies") or company_choices(phone)), deal)
+        return []
+    if SIZE in p["missing"]:
+        co._send(phone, "shipper", deal.load.load_id, p.get("size_ask") or _size_ask(deal.load.company), deal)
         return []
     return _pending.pop(ck)["held"]
 
@@ -354,6 +384,15 @@ def _complete_pending(ck: str, text: str) -> list | None:
     details = _details_in(text, phone)
     if not p:                                              # no details asked for: still, any change to the open load
         deal = _open_load(ck)
+        typed = companies.size_in_request(text) if deal and companies.has_size_rule(deal.load.company) else ""
+        if typed:                                          # "make it 14 wheel", "25 ton truck": the truck size of this load
+            size, _ = companies.pick_size(deal.load.company, typed)
+            if size:
+                deal.load.truck_size = size
+                co._send(phone, "shipper", deal.load.load_id, f"Truck size: {size}.", deal)
+            else:
+                co._send(phone, "shipper", deal.load.load_id, _size_ask(deal.load.company, typed), deal)
+            return []
         if not deal or not details or (re.search(r"\b(need|chahiye|required)\b", text.lower()) and not CHANGE.search(text)):
             return None
         deal = _repost(ck, deal, details)
@@ -368,10 +407,25 @@ def _complete_pending(ck: str, text: str) -> list | None:
             companies.log_load(deal)
             p["missing"].remove(COMPANY)
             co._send(phone, "shipper", deal.load.load_id, f"Company: {pick}.", deal)
+            _need_size(ck, deal, say=False)                   # this company's sizes: asked next, if the load has none
+            if p["missing"]:
+                co._send(phone, "shipper", deal.load.load_id, _missing_note(p["missing"], size_ask=p.get("size_ask", "")), deal)
+                return []
+            return _pending.pop(ck)["held"]
+    if SIZE in p["missing"] and COMPANY not in p["missing"] and not CHANGE.search(text):
+        size, looks = companies.pick_size(deal.load.company, text)
+        if size:
+            deal.load.truck_size = size
+            p["missing"].remove(SIZE)
+            co._send(phone, "shipper", deal.load.load_id, f"Truck size: {size}.", deal)
             if p["missing"]:
                 co._send(phone, "shipper", deal.load.load_id, _missing_note(p["missing"]), deal)
                 return []
             return _pending.pop(ck)["held"]
+        if looks:                                             # a size, but not one this company takes
+            p["size_ask"] = _size_ask(deal.load.company, text.strip()[:20])
+            co._send(phone, "shipper", deal.load.load_id, p["size_ask"], deal)
+            return []
     if details:
         p["missing"] = [m for m in p["missing"] if m == COMPANY or {"truck type missing": "truck_type",
                         "date missing": "pickup_date", "goods missing": "material"}[m] not in details]
@@ -379,7 +433,7 @@ def _complete_pending(ck: str, text: str) -> list | None:
         L = deal.load
         added = "Added: " + ", ".join(SAID_AS[k](L) for k in details if k in SAID_AS) + "."
         if p["missing"] and not _says_go_ahead(text):
-            co._send(phone, "shipper", L.load_id, added + " " + _missing_note(p["missing"], p.get("companies")), deal)
+            co._send(phone, "shipper", L.load_id, added + " " + _missing_note(p["missing"], p.get("companies"), p.get("size_ask", "")), deal)
             return []
         co._send(phone, "shipper", L.load_id, added, deal)
     elif not _says_go_ahead(text):
@@ -642,6 +696,8 @@ def _post_load(ck: str, rec, text: str, lang: str, remind: bool = True):
         if rec.company and rec.company != mine:
             return (f"This chat is for {mine} loads only. Tap + New chat to post a load for {rec.company}.")
         rec.company = mine
+    if not rec.truck_size:
+        rec.truck_size = companies.size_in_request(text)    # "14 wheel", "25 ton truck" said in the posting
     deal = co.post_load(rec, lang=lang)
     _link(ck, deal)
     if remind:
@@ -649,7 +705,11 @@ def _post_load(ck: str, rec, text: str, lang: str, remind: bool = True):
     else:
         _pending.pop(ck, None)
     _need_company(ck, deal)
+    _need_size(ck, deal)                                    # after the company: its sizes (form, chat), before any call
     companies.log_load(deal)                                # a row in the company's md (if the company is known now)
+    if companies.requested_size(deal.load):                 # what was selected is shown in the chat and said on the call
+        co._send(phone, "shipper", deal.load.load_id,
+                 f"Truck size for this load: {companies.requested_size(deal.load)}. The truck owner is asked for it on the call.", deal)
     return deal
 
 
@@ -727,6 +787,9 @@ def _form_line(f: dict) -> str:
         parts.append(f"budget ₹{f['budget']}")
     if f.get("company"):
         parts.append(f"company {f['company']}")
+    sizes = [f.get(k) for k in ("truck_ton", "truck_wheels", "truck_feet", "truck_size") if f.get(k)]
+    if sizes:
+        parts.append("truck size " + ", ".join(dict.fromkeys(str(x) for x in sizes)))
     return "Form: " + ", ".join(str(p).replace("_", " ") for p in parts)
 
 
@@ -755,6 +818,13 @@ def _form_load(f: dict, sender: str):
         rec.budget_inr = None
     rec.notes = str(f.get("notes") or "")[:300]
     rec.company = " ".join(str(f.get("company") or "").split())      # checked against the user's companies when posted
+    clean = lambda k: " ".join(str(f.get(k) or "").split())[:20]
+    ton, wheels, feet = clean("truck_ton") or clean("truck_size"), clean("truck_wheels"), clean("truck_feet")
+    if companies.pair_mismatch(ton, wheels):                  # "25 ton" with "10 wheel": the ton one is kept
+        wheels = ""
+    rec.truck_size = companies.primary_size(rec.company, ton, wheels, feet)   # the one the company's rule checks
+    rec.truck_wheels = wheels if wheels != rec.truck_size else ""
+    rec.truck_feet = feet if feet != rec.truck_size else ""
     return rec, None
 
 
@@ -1019,6 +1089,8 @@ async def _request_call(ck: str, text: str, command: str) -> dict:
                 else "Before calling:")
         if COMPANY in p["missing"]:
             said = (said + "\n\n" if _said(p["missing"]) else said + " ") + _company_ask(p.get("companies") or company_choices(phone))
+        elif SIZE in p["missing"]:
+            said = (said + "\n\n" if _said(p["missing"]) else said + " ") + p.get("size_ask", "")
         await _tell(phone, said, chat)
         return done
     mine = _chat_deals(ck)
@@ -1028,6 +1100,13 @@ async def _request_call(ck: str, text: str, command: str) -> dict:
         if p and COMPANY in p["missing"]:
             p["held"].append((text, command))
             await _tell(phone, "Before calling:\n\n" + _company_ask(p["companies"]), chat)
+            return done
+    if mine and mine[-1].load.company:                  # a size the company takes: asked before the call, as for the company
+        _need_size(ck, mine[-1], say=False)
+        p = _pending.get(ck)
+        if p and SIZE in p["missing"]:
+            p["held"].append((text, command))
+            await _tell(phone, "Before calling:\n\n" + p["size_ask"], chat)
             return done
     load = mine[-1].load.to_dict() if mine else None
     if command == "one":
@@ -1099,6 +1178,9 @@ def _with_company_info(user: dict) -> dict:
     chosen, explicit = default_company_of(user["phone"])
     user["default_company"], user["default_set"], user["default_companies"] = chosen, explicit, DEFAULT_COMPANIES
     user["company_defaults"] = {c: companies.form_defaults(c) for c in company_choices(user["phone"])}
+    user["company_sizes"] = {c: {"options": companies.size_options(c), "note": companies.size_note(c),
+                                 "groups": companies.size_groups(c)}
+                             for c in company_choices(user["phone"]) if companies.size_options(c)}
     return user
 
 

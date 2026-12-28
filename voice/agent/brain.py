@@ -90,7 +90,7 @@ class TruckMatchBrain(FrameProcessor):
         if self.reprompts == 1 and self.second:
             await self._say(self._part_line(), "silence 1: the open part again")
         elif self.reprompts == 1 and self.truck_wait:
-            await self._say(self._line(companies.truck_ask_key(self._thread()[0].load.company)), "silence 1: the truck question again")
+            await self._say(self._truck_question(), "silence 1: the truck question again")
         elif self.reprompts == 1 and self._thread()[1] is not None:
             # First silence: he may simply have missed the question. Say it again, short.
             await self._say(self._line("voice_repeat_short"), "silence 1: short offer again")
@@ -151,9 +151,11 @@ class TruckMatchBrain(FrameProcessor):
         company = deal.load.company
         dec = reading.get("decision") or decision
         if self.truck_wait:                                   # his answer to "do you have that truck?"
-            v = companies.truck_verdict(company, text, dec, asked=True)
+            v = companies.truck_verdict(company, text, dec, asked=True, requested=companies.requested_size(deal.load),
+                                        weight=deal.load.weight_tonnes)
             if v == "fits":
                 self.truck_ok, self.truck_wait, held, self.truck_held = True, False, self.truck_held, ""
+                await self._tell_material()
                 await self._on_owner(held)                    # now the yes / price he gave first is taken
             elif v == "nofit":
                 await self._truck_no_fit()
@@ -164,20 +166,38 @@ class TruckMatchBrain(FrameProcessor):
                     await self._say(T["voice"]["end_human"], "truck question not answered twice")
                     await self._hang_up(self.call_result)
                 else:
-                    await self._say(self._line(companies.truck_ask_key(company)), "truck question again")
+                    await self._say(self._truck_question(), "truck question again")
             return True
         if dec not in ("accept", "counter"):
             return False
-        v = companies.truck_verdict(company, text, dec)
+        v = companies.truck_verdict(company, text, dec, requested=companies.requested_size(deal.load),
+                                    weight=deal.load.weight_tonnes)
         if v == "fits":                                       # he named a size that fits: no need to ask
             self.truck_ok = True
+            await self._tell_material()
             return False
         if v == "nofit":
             await self._truck_no_fit()
             return True
         self.truck_wait, self.truck_held = True, text
-        await self._say(self._line(companies.truck_ask_key(company)), "truck: does he have it (size and type)")
+        await self._say(self._truck_question(), "truck: does he have it (size and type)")
         return True
+
+    def _truck_question(self) -> str:
+        """The question the owner answers before a yes: what the load asks for (its own sizes, else the company's)."""
+        L = self._thread()[0].load
+        want = companies.requested_size(L)
+        if want:
+            kinds = [k for k, w in (("टन", "ton"), ("चक्के", "wheel"), ("फ़ुट", "feet")) if w in want]
+            ask = " और ".join(f"कितने {k}" for k in kinds)
+            return self._line("q_have_truck_size", size=want, ask=ask)
+        return self._line(companies.truck_ask_key(L.company))
+
+    async def _tell_material(self):
+        """His truck is right: now he is told what the material is and how heavy (the load's own words)."""
+        L = self._thread()[0].load
+        known = len((L.material or "").strip()) > 1 and L.material.strip().lower() not in ("general", "none", "na", "n/a")
+        await self._say(self._line("truck_ok_tell" if known else "truck_ok_tell_unknown"), "truck right: tell the material and weight")
 
     async def _truck_no_fit(self):
         self.call_result = "truck does not match"
@@ -292,6 +312,9 @@ class TruckMatchBrain(FrameProcessor):
             await self._repeat_offer()
             return
         L = deal.load
+        if intent in ("truck", "truck_size") and companies.requested_size(L):      # the load's own size, then the company's
+            await self._say(self._line("q_truck_req", size=companies.requested_size(L)), f"owner asked: {intent} (the load's size)")
+            return
         key = companies.voice_key(L.company, intent, self._last_text)     # the company's own answer (docs/companies/)
         if key:
             await self._say(self._line(key, **companies.spoken_numbers(L.company)), f"owner asked: {intent} ({L.company})")
@@ -317,7 +340,7 @@ class TruckMatchBrain(FrameProcessor):
         self.repeats += 1
         deal, th = self._thread()
         if self.truck_wait:                               # he asks to hear the truck question again
-            await self._say(self._line(companies.truck_ask_key(deal.load.company)), "owner didn't hear: the truck question")
+            await self._say(self._truck_question(), "owner didn't hear: the truck question")
             return
         if self.repeats >= 3:
             self.call_result = "bad_line_retry"

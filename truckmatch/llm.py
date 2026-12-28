@@ -264,10 +264,15 @@ T["voice"] = dict(T["hinglish"], **{
     "q_truck_radian": "ओपन डाला गाड़ी चाहिए, हाफ या फुल बॉडी, सत्रह से चालीस फ़ुट की। {open_q}",
     "q_munshiyana": "मुंशियाना नहीं लगेगा। {open_q}",
     # the first call: does the owner have the truck wanted? (companies.truck_verdict reads the answer)
-    "q_have_truck": "पहले बताइए, आपके पास {weight} टन की {truck} गाड़ी है? हाँ या नहीं बोलिए।",
-    "q_have_truck_berger": "पहले बताइए, आपके पास नौ, अठारह या पच्चीस टन की ओपन बॉडी गाड़ी है? या बारह से चौदह चक्के की? हाँ या नहीं बोलिए।",
-    "q_have_truck_bajrang": "पहले बताइए, आपके पास दस से चालीस टन की ओपन बॉडी गाड़ी है? हाँ या नहीं बोलिए।",
-    "q_have_truck_raydean": "पहले बताइए, आपके पास सत्रह से चालीस फ़ुट की ओपन डाला गाड़ी है, हाफ या फुल बॉडी? हाँ या नहीं बोलिए।",
+    # the truck question is open: he says how many tons / wheels / feet his truck is (a plain yes also counts)
+    "q_have_truck_size": "पहले बताइए, हमें {size} की {truck} गाड़ी चाहिए। आपकी गाड़ी {ask} की है?",
+    "q_have_truck": "पहले बताइए, हमें {weight} टन माल के लिए {truck} गाड़ी चाहिए। आपकी गाड़ी कितने टन की और कितने चक्के की है?",
+    "truck_ok_tell": "ठीक है। माल {material} का है, वज़न {weight} टन है।",
+    "truck_ok_tell_unknown": "ठीक है। माल का वज़न {weight} टन है।",
+    "q_truck_req": "{size} की {truck} गाड़ी चाहिए, माल {weight} टन है। {open_q}",
+    "q_have_truck_berger": "पहले बताइए, हमें नौ टन यानी छह चक्के की, अठारह टन यानी दस चक्के की, पच्चीस टन यानी बारह चक्के की, या चौदह चक्के की ओपन बॉडी गाड़ी चाहिए। आपकी गाड़ी कितने टन की और कितने चक्के की है?",
+    "q_have_truck_bajrang": "पहले बताइए, हमें दस से चालीस टन की ओपन बॉडी गाड़ी चाहिए। आपकी गाड़ी कितने टन की और कितने चक्के की है?",
+    "q_have_truck_raydean": "पहले बताइए, हमें सत्रह से चालीस फ़ुट की ओपन डाला गाड़ी चाहिए, हाफ या फुल बॉडी। आपकी गाड़ी कितने फ़ुट की है?",
     "truck_no_fit": "ठीक है जी, ये लोड आपकी गाड़ी के लिए नहीं है। ज़रूरत हुई तो हमारा एजेंट आपको कॉल करेगा। धन्यवाद।",
     # second call: the booking call (typed "book <number>"): the terms are read, then a final yes
     "book_open": "नमस्ते जी, मैं तेज़ सेतु हूँ, आपकी ट्रक बुकिंग असिस्टेंट। {by}{origin} से {dest} का लोड फ़ाइनल बुक करने से पहले कुछ शर्तें बतानी हैं। ध्यान से सुन लीजिए।",

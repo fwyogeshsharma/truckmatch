@@ -204,7 +204,7 @@ def test_berger_is_the_default_company_and_comes_first(db, monkeypatch):
 
 def test_with_only_the_default_every_load_is_berger_and_nothing_is_asked(monkeypatch):
     ck, deal = _post(monkeypatch, "+919811100010", ["Berger"])
-    assert deal.load.company == "Berger" and ck not in api._pending
+    assert deal.load.company == "Berger" and api.COMPANY not in api._pending.get(ck, {}).get("missing", [])     # the size is asked, not the company
     assert api._title(ck).endswith("· Berger")                                        # the chat shows its company
 
 
@@ -248,6 +248,8 @@ def test_book_in_the_chat_queues_a_booking_call_with_the_companys_terms(monkeypa
     monkeypatch.setattr(api, "_tell", tell)
     monkeypatch.setattr(api, "call_queue", CallQueue())
     ck, deal = _post(monkeypatch, "+919811100008", ["Berger", "Raydean"], company="Berger")
+    deal.load.truck_size = "25 ton"                                  # Berger's sizes are asked before any call
+    api._pending.pop(ck, None)
     asyncio.run(api._handle_ws("+919811100008", "main", "book 9876543210"))
     assert "booking call(s) saved" in told[-1] and "reads the Berger terms" in told[-1]
     q = api.call_queue.take()
@@ -287,7 +289,7 @@ def test_a_default_company_is_saved_and_new_chats_start_with_it_without_asking(d
     assert c.get("/me", headers=h).json()["default_company"] == "Raydean"
     # the chat: a load posted without a company takes the default; nothing is asked
     ck, deal = _post(monkeypatch, "+919800000030", users.company_choices("+919800000030"))
-    assert deal.load.company == "Raydean" and ck not in api._pending
+    assert deal.load.company == "Raydean" and api.COMPANY not in api._pending.get(ck, {}).get("missing", [])
     out = c.put("/me/default-company", headers=h, json={"company": ""}).json()           # cleared: back to Berger, asked again
     assert out["default_company"] == "Berger" and out["default_set"] is False
     for store in (api.co.deals, api._chat_load, api._load_chat, api._pending):         # a fresh chat for the same user

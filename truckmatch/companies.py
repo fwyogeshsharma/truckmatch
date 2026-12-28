@@ -31,6 +31,11 @@ LOADING_WORDS = ["loading", "unloading", "लोडिंग", "अनलोड�
 DURATION_WORDS = ["din", "दिन", "time", "टाइम", "der", "देर", "samay", "समय"]      # "kitne din lagenge", not "kitna lagega"
 MUNSHI_WORDS = ["munshiyana", "munsiyana", "munshi", "munsi", "mushiyana", "मुंशियाना", "मुंशी", "मुंसी", "मुनशियाना"]
 
+# Wheels and tonnes of an Indian open truck (payload), from the freight sites FR8 and TruckGuru: a 6-wheeler carries 7-10 t,
+# a 10-wheeler 16-20 t, a 12-wheeler 21-25 t, a 14-wheeler 26-31 t (it varies by model). The nominal figure is the one a
+# company says in tonnes: Berger's "9 ton, 18 ton, 25 ton" are the 6, 10 and 12 wheelers.
+WHEEL_TONNES = {6: 9, 10: 18, 12: 25, 14: 30}
+
 # What each company wants. "standing" / "brief" / "to_confirm" are for the company's md (people read and correct them).
 # "numbers" are the figures the agent says; "voice" maps an owner's question on a call to a line in llm.T["voice"].
 # Only what the brief says plainly is spoken. Unclear points are in "to_confirm" and the agent does not say them.
@@ -39,14 +44,18 @@ RULES = {
         "goods": "paint and putty",
         "truck_type": "open_body",
         "alert_tonnes": [30],
-        "truck_sizes": {"tonnes": [9, 18, 25], "wheels": (12, 14), "types": ["open_body"], "ask": "q_have_truck_berger"},
+        "truck_sizes": {"tonnes": [9, 18, 25], "wheels": [6, 10, 12, 14], "types": ["open_body"], "ask": "q_have_truck_berger",
+                        "options": ["9 ton", "18 ton", "25 ton", "12 wheel", "14 wheel"]},
         "numbers": {"labour": 200},
         "voice": {"details": [(LABOUR_WORDS, "q_labour")]},
         "standing": [
             "Goods: paint and putty.",
             "Truck: open body. 25 ton in general; also 9 ton, 18 ton and 12-14 wheeler.",
-            "Truck size is checked on the first call: only a 9, 18 or 25 ton or 12-14 wheel open body goes on (a 30 ton is "
-            "not taken and is passed to the field executive team).",
+            "Truck size is checked on the first call: only a 9 ton (6 wheel), 18 ton (10 wheel), 25 ton (12 wheel) or 14 wheel "
+            "open body goes on (a 30 ton is not taken and is passed to the field executive team).",
+            "Truck size is also asked for every load (form, chat, and again before a call) and must be one of those.",
+            "On the first call the agent says the size the load needs and asks the owner how many ton and how many wheels his "
+            "truck is; if it is right it tells him the goods and the weight, then the price.",
             "Truck prices are revised every 6 months (rate sheet not recorded here yet).",
             "If a 30 ton truck comes up in the conversation with a truck owner, update the field executive team "
             "(logs/field_executive_alerts.jsonl).",
@@ -56,7 +65,12 @@ RULES = {
                   "Berger truck prices in every 6 month",
                   "If found 30 ton truck in conversation with the truck owner then update our field executive team",
                   "200 rs per ton loading and unloading both"],
-        "to_confirm": ["₹200 per ton for loading and unloading: who pays whom? The agent says only that it is fixed."],
+        "to_confirm": ["₹200 per ton for loading and unloading: who pays whom? The agent says only that it is fixed.",
+                       "A 14 wheeler carries about 26-31 t, so it is almost a 30 ton truck, which the brief wants passed to the "
+                       "field executive team. It is accepted as a 14 wheel because the brief says \"12 - 14 wheel\", but no "
+                       "alert is raised for it. Should a 14 wheel also alert the team?",
+                       "Truck sizes in tonnes and wheels are matched as 6 wheel = 9 ton, 10 wheel = 18 ton, 12 wheel = 25 ton, "
+                       "14 wheel = about 30 ton (FR8, TruckGuru; it varies by model). Correct them if Berger counts differently."],
         "second_call": {
             "groups": [
                 {"en": ["The driver gives ₹300 to the field executive: ₹25 for the field executive and ₹275 for Rolling Radius.",
@@ -100,7 +114,8 @@ RULES = {
     },
     "raydean": {
         "truck_type": "open_body",
-        "truck_sizes": {"feet_range": (17, 40), "types": ["open_body"], "ask": "q_have_truck_raydean"},
+        "truck_sizes": {"feet_range": (17, 40), "types": ["open_body"], "ask": "q_have_truck_raydean",
+                        "options": ["17 feet", "19 feet", "20 feet", "22 feet", "24 feet", "32 feet", "40 feet"]},
         "numbers": {"halting": 1500, "hours": 24},
         "voice": {"truck": "q_truck_radian",
                   "details": [(MUNSHI_WORDS, "q_munshiyana"), (HALTING_WORDS, "q_halting"),
@@ -108,6 +123,9 @@ RULES = {
         "standing": [
             "Truck: open daala, half or full body, 17 to 40 feet.",
             "Truck size is checked on the first call: an owner who names a size outside 17 to 40 feet, or a closed truck, is not taken.",
+            "Truck size is also asked for every load (form, chat, and again before a call) and must be 17 to 40 feet.",
+            "On the first call the agent says the size the load needs and asks the owner how many feet his truck is; if it is "
+            "right it tells him the goods and the weight, then the price.",
             "No munshiyana. The agent says so when an owner asks.",
             "Loading and unloading can take 2 to 4 days. After 24 hours, halting of ₹1500 is given. The agent says this "
             "when an owner asks about halting.",
@@ -130,13 +148,17 @@ RULES = {
     },
     "bajrang-wire": {
         "truck_type": "open_body",
-        "truck_sizes": {"tonnes_range": (10, 40), "types": ["open_body"], "ask": "q_have_truck_bajrang"},
+        "truck_sizes": {"tonnes_range": (10, 40), "types": ["open_body"], "ask": "q_have_truck_bajrang",
+                        "options": ["10 ton", "15 ton", "20 ton", "25 ton", "30 ton", "35 ton", "40 ton"]},
         "numbers": {"halting": 1500},
         "voice": {"truck": "q_truck_bajrang", "truck_size": "q_truck_bajrang",
                   "details": [(HALTING_WORDS, "q_halting_bajrang"), (LOADING_WORDS, "q_load_days_bajrang", DURATION_WORDS)]},
         "standing": [
             "Truck: open body, 10 to 40 ton.",
             "Truck size is checked on the first call: an owner who names a size outside 10 to 40 ton, or a closed truck, is not taken.",
+            "Truck size is also asked for every load (form, chat, and again before a call) and must be 10 to 40 ton.",
+            "On the first call the agent says the size the load needs and asks the owner how many ton and how many wheels his "
+            "truck is; if it is right it tells him the goods and the weight, then the price.",
             "Loading and unloading take 1 to 2 days. The agent says this when an owner asks how long it takes.",
             "Halting: ₹1500. The agent says only this (see 'To confirm').",
         ],
@@ -223,8 +245,140 @@ def _fits(r: dict, value: float, dim: str) -> bool | None:
     if dim == "feet" and "feet_range" in r:
         return r["feet_range"][0] <= value <= r["feet_range"][1]
     if dim == "wheels" and "wheels" in r:
-        return r["wheels"][0] <= value <= r["wheels"][1]
+        return any(abs(value - w) < 0.01 for w in r["wheels"])
     return None
+
+
+_UNIT_NAME = {"tonnes": "ton", "feet": "feet", "wheels": "wheel"}
+_TRUCK_WORDS = {"truck", "gaadi", "gadi", "vehicle", "body", "open", "trailer", "गाड़ी", "गाडी", "ट्रक", "ओपन", "बॉडी"}
+
+
+def has_size_rule(company: str) -> bool:
+    return bool(rules(company).get("truck_sizes", {}).get("options"))
+
+
+def size_options(company: str) -> list[str]:
+    """The truck sizes a load for this company can ask for ([] = the company has no size rule)."""
+    return list(rules(company).get("truck_sizes", {}).get("options", []))
+
+
+GENERIC_SIZES = {"ton": [f"{t} ton" for t in (5, 9, 10, 12, 15, 18, 20, 25, 30, 35, 40)],
+                 "wheel": [f"{w} wheel" for w in (6, 10, 12, 14, 16, 18)],
+                 "feet": [f"{f} feet" for f in (17, 19, 20, 22, 24, 32, 40)]}
+
+
+def size_groups(company: str) -> dict:
+    """The form has the same three boxes for every company: ton, wheels, feet. The user picks each. A company's rule
+    narrows the list of a box (Berger: 9, 18, 25 ton) and says which box must be filled ("need": any one of them);
+    a box the company has no rule for keeps the usual list and is optional. "links" is the same truck said both ways
+    ("25 ton" <-> "12 wheel"): a pair that does not match is not allowed."""
+    r = rules(company).get("truck_sizes", {})
+    opts = r.get("options", [])
+    ton = ([f"{t:g} ton" for t in r["tonnes"]] if "tonnes" in r else [o for o in opts if o.endswith(" ton")]) or GENERIC_SIZES["ton"]
+    wheel = ([f"{w} wheel" for w in r["wheels"]] if "wheels" in r else
+             [w for w in GENERIC_SIZES["wheel"] if "tonnes_range" not in r or w != "6 wheel"])
+    feet = [o for o in opts if o.endswith(" feet")] or GENERIC_SIZES["feet"]
+    need = (["ton", "wheel"] if "tonnes" in r else ["ton"] if "tonnes_range" in r else ["feet"] if "feet_range" in r else [])
+    links = {}
+    for w, t in WHEEL_TONNES.items():
+        links[f"{t} ton"], links[f"{w} wheel"] = f"{w} wheel", f"{t} ton"
+    return {"ton": ton, "wheel": wheel, "feet": feet, "need": need, "links": links}
+
+
+def primary_size(company: str, ton: str = "", wheels: str = "", feet: str = "") -> str:
+    """The one size the company's rule is checked on: feet for a company that counts in feet, else tons, else wheels."""
+    r = rules(company).get("truck_sizes", {})
+    order = [feet, ton, wheels] if "feet_range" in r else [ton, wheels, feet]
+    return next((x for x in order if x), "")
+
+
+def pair_mismatch(ton: str, wheels: str) -> bool:
+    """True for "25 ton" with "10 wheel": the two boxes say different trucks (a 10 wheeler is the 18 ton one)."""
+    t, w = sizes_in(ton), sizes_in(wheels)
+    return bool(t and w and _nominal(w[0][0], "wheels") is not None and abs(_nominal(w[0][0], "wheels") - t[0][0]) > 0.01
+                and t[0][0] in WHEEL_TONNES.values())
+
+
+def requested_size(load) -> str:
+    """Every size the load asks for, said together: "25 ton, 12 wheel"."""
+    return ", ".join(x for x in (load.truck_size, load.truck_wheels, load.truck_feet) if x)
+
+
+def size_note(company: str) -> str:
+    """"9 ton, 18 ton, 25 ton or 12-14 wheel" for the chat."""
+    r = rules(company).get("truck_sizes", {})
+    if "tonnes" in r:
+        wheels = {t: w for w, t in WHEEL_TONNES.items() if w in r.get("wheels", [])}        # 9 ton is the 6 wheeler ...
+        parts = [f"{t:g} ton ({wheels[t]} wheel)" if t in wheels else f"{t:g} ton" for t in r["tonnes"]]
+        parts += [f"{w} wheel" for w in r.get("wheels", []) if WHEEL_TONNES.get(w) not in r["tonnes"]]
+    elif "tonnes_range" in r:
+        parts = [f"{r['tonnes_range'][0]} to {r['tonnes_range'][1]} ton"]
+    elif "feet_range" in r:
+        parts = [f"{r['feet_range'][0]} to {r['feet_range'][1]} feet"]
+    else:
+        return ""
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " or " + parts[-1]
+
+
+def _spec(v: float, dim: str) -> str:
+    return f"{v:g} {_UNIT_NAME[dim]}"
+
+
+def size_ok(company: str, size: str) -> bool:
+    """True if the load's truck size is one the company takes. A company with no size rule takes any."""
+    r = rules(company).get("truck_sizes", {})
+    if not r.get("options"):
+        return True
+    found = sizes_in(size or "")
+    return bool(found) and all(_fits(r, v, dim) for v, dim in found)
+
+
+def pick_size(company: str, text: str) -> tuple[str | None, bool]:
+    """(size, looked_like_one). "2" is the 2nd option, "18 ton" / "14 wheel" / "20 feet" are read as said, and a bare
+    "18" is read in the unit the company's sizes fit ("12" for Berger is 12 wheel). size None: not one the company takes."""
+    r = rules(company).get("truck_sizes", {})
+    opts = r.get("options", [])
+    t = " ".join((text or "").lower().split()).strip(" .!")
+    m = re.fullmatch(r"(?:no\.?|number|option|#)?\s*([1-9])", t)
+    if m and int(m.group(1)) <= len(opts):
+        return opts[int(m.group(1)) - 1], True
+    found = sizes_in(t)
+    if not found:
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)", t)
+        if m:
+            v = float(m.group(1))
+            found = [(v, dim) for dim in ("tonnes", "wheels", "feet") if _fits(r, v, dim)][:1] or [(v, "tonnes")]
+        else:
+            from .hindi import _num, tokens
+            toks = tokens(t)
+            n = _num(toks[0]) if len(toks) == 1 else None            # "अठारह" alone
+            if n is not None:
+                found = [(n, dim) for dim in ("tonnes", "wheels", "feet") if _fits(r, n, dim)][:1] or [(n, "tonnes")]
+    if not found:
+        return None, False
+    v, dim = found[0]
+    return (_spec(v, dim) if _fits(r, v, dim) else None), True
+
+
+def size_in_request(text: str) -> str:
+    """A truck size said in a load posting: "14 wheel", "20 feet", or "25 ton truck" (a tonne figure counts only when it
+    is followed by truck / gaadi / body: otherwise it is the weight of the goods)."""
+    from .hindi import _key, _num, normalize, tokens
+    toks = tokens(text)
+    words = {_key(normalize(w)) for w in _TRUCK_WORDS}
+    for v, dim in sizes_in(text):
+        if dim != "tonnes":
+            return _spec(v, dim)
+    units = {_key(normalize(w)) for w in _UNIT_WORDS["tonnes"].split()}
+    for i, t in enumerate(toks[:-2]):
+        if _num(t) is not None and _key(toks[i + 1]) in units and _key(toks[i + 2]) in words:
+            return _spec(_num(t), "tonnes")
+    return ""
+
+
+def _nominal(value: float, dim: str) -> float | None:
+    """A size in tonnes, to compare a wheel count with a tonne figure. Feet cannot be turned into tonnes."""
+    return value if dim == "tonnes" else WHEEL_TONNES.get(int(value)) if dim == "wheels" and float(value).is_integer() else None
 
 
 def truck_ask_key(company: str) -> str:
@@ -232,7 +386,8 @@ def truck_ask_key(company: str) -> str:
     return rules(company).get("truck_sizes", {}).get("ask", "q_have_truck")
 
 
-def truck_verdict(company: str, text: str, decision: str | None = None, asked: bool = False) -> str | None:
+def truck_verdict(company: str, text: str, decision: str | None = None, asked: bool = False,
+                  requested: str = "", weight: float = 0) -> str | None:
     """What the owner said about his truck: "fits", "nofit", or None (nothing clear: ask).
     A size or type he names is checked against the company's. A plain yes / no counts only once the question was asked."""
     r = rules(company).get("truck_sizes", {})
@@ -242,8 +397,26 @@ def truck_verdict(company: str, text: str, decision: str | None = None, asked: b
     if r.get("types") and any(w in low for w in _CLOSED) and not any(w in low for w in _OPEN):
         return "nofit"                                       # a container / trailer for an open-body company
     checked = [f for v, dim in sizes_in(text) if (f := _fits(r, v, dim)) is not None] if r else []
+    if checked and all(checked) and requested:              # the load asks for one size: the owner must have that one
+        want = {dim: v for v, dim in sizes_in(requested)}
+        nominal = {_nominal(v, dim) for v, dim in sizes_in(requested)} - {None}
+        for v, dim in sizes_in(text):
+            if dim in want and abs(v - want[dim]) > 0.01:
+                return "nofit"
+            if dim not in want and nominal and _nominal(v, dim) is not None and _nominal(v, dim) not in nominal:
+                return "nofit"                              # "10 wheel" (18 ton) for a 25 ton load
     if checked:
-        return "fits" if all(checked) else "nofit"
+        if not all(checked):
+            return "nofit"
+    elif sizes_in(text) and weight:                          # no rule for what he said: it must carry the material
+        nominal = [_nominal(v, dim) for v, dim in sizes_in(text) if _nominal(v, dim) is not None]
+        if nominal:
+            return "fits" if all(n + 0.01 >= weight for n in nominal) else "nofit"
+    if checked:
+        nominal = [_nominal(v, dim) for v, dim in sizes_in(text) if _nominal(v, dim) is not None]
+        if weight and nominal and any(n + 0.01 < weight for n in nominal):
+            return "nofit"                                   # a 9 ton truck for 25 tons of material
+        return "fits"
     if asked and decision == "accept":
         return "fits"
     if asked and decision == "reject":
