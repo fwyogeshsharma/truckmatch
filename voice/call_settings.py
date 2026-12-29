@@ -40,6 +40,13 @@ READBACK_BEFORE_BOOKING = True
 
 
 # ---- Pipeline details (17 Dec 2026), used by voice/agent -------------------------------------------
+# Background talk: the owner's mouth is at the phone, people around him are much quieter. A turn whose voice is this
+# many dB below the loudest owner turn so far is someone else (ignored, and it cannot interrupt the agent).
+QUIET_BELOW_OWNER_DB = 10.0
+QUIET_ASK_REPEAT_MAX = 2       # after an ignored quiet voice, ask the owner to repeat at most this often a call ...
+QUIET_ASK_REPEAT_GAP_SECS = 15.0   # ... and not again within this many seconds (chatter all around: just ignore it)
+MIN_SPEECH_DBFS = -50.0        # quieter than this is never the owner (a far voice or line noise)
+NOISY_FLOOR_DBFS = -38.0       # background this loud while the owner is silent: the call is marked noisy
 VAD_CONFIDENCE = 0.7            # Silero: speech if probability >= this (Pipecat default)
 VAD_START_SECS = 0.2            # speech must last this long to start a turn (Pipecat default)
 # The ears only give words after the turn, so "2 words" is measured as speech length while the agent talks:

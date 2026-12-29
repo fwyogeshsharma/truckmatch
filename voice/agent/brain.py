@@ -17,7 +17,7 @@ from truckmatch.agents import Coordinator
 from truckmatch.llm import T, classify_reply
 from truckmatch.owner_queries import ENDS_CALL, call_intent
 from voice import call_settings as cfg
-from voice.agent.frames import OwnerSpeechFrame
+from voice.agent.frames import OwnerSpeechFrame, QuietSpeechFrame
 from voice.agent.trace import CallTrace
 
 
@@ -36,6 +36,8 @@ class TruckMatchBrain(FrameProcessor):
         # owner silent. Each has its own steps; all go back to 0 when a reply is understood.
         self.repeats = 0
         self.not_understood = 0
+        self.quiet_asks: list[float] = []     # times we asked "please repeat" after a quiet (background) voice
+        self.agent_talking = False
         self.goods_asked = 0                  # asked what the goods are while the load record has none
         self.last_reply = ""                  # the Coordinator's last line: tells which question is open
         self._warm: asyncio.Task | None = None
@@ -69,6 +71,18 @@ class TruckMatchBrain(FrameProcessor):
         self.log.agent_line(text, why)
         logger.info(f"AGENT: {text}")
         await self.push_frame(TTSSpeakFrame(text=text))
+
+    async def _quiet_voice(self):
+        """A voice much quieter than the owner's was ignored: it may have been him, far from the phone. Ask him to
+        repeat, but only now and then, so people talking around him do not make the agent keep asking."""
+        now = time.monotonic()
+        if (self.ending or self.agent_talking or len(self.quiet_asks) >= cfg.QUIET_ASK_REPEAT_MAX
+                or (self.quiet_asks and now - self.quiet_asks[-1] < cfg.QUIET_ASK_REPEAT_GAP_SECS)):
+            self.log.add("system", "quiet background voice ignored")
+            return
+        self.quiet_asks.append(now)
+        self._cancel_timer()
+        await self._say(T["voice"]["quiet_repeat"], "quiet voice ignored: asked the owner to repeat")
 
     async def _hang_up(self, reason: str):
         if self.ending:
@@ -281,6 +295,13 @@ class TruckMatchBrain(FrameProcessor):
             if self._warm:
                 self._warm.cancel()
             await self.push_frame(frame, direction)
+            return
+        if isinstance(frame, BotStartedSpeakingFrame):
+            self.agent_talking = True
+        elif isinstance(frame, BotStoppedSpeakingFrame):
+            self.agent_talking = False
+        if isinstance(frame, QuietSpeechFrame):
+            await self._quiet_voice()
             return
         if isinstance(frame, (OwnerSpeechFrame, BotStartedSpeakingFrame, InterruptionFrame)):
             self._cancel_timer()

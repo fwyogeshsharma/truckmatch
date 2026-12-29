@@ -84,7 +84,7 @@ async def main(a):
     task = PipelineTask(Pipeline(procs), params=PipelineParams(audio_in_sample_rate=sr, audio_out_sample_rate=sr),
                         idle_timeout_secs=cfg.MAX_CALL_SECS + 30)
     await PipelineRunner(handle_sigint=a.mode == "local").run(task)
-    brain.saved = log.save(brain.outcome())          # after the run, so the last line's audio is included
+    brain.saved = log.save({**brain.outcome(), **turn.noise_info()})          # after the run, so the last line's audio is included
     if rec_holder.get("rec") and brain.saved:
         wav = brain.saved / "call.wav"
         rec_holder["rec"].save(wav)

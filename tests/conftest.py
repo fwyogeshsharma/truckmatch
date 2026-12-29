@@ -18,3 +18,10 @@ def _chat_files_in_tmp(tmp_path, monkeypatch):
     """Chat lines and state go to a temp folder in tests, never to logs/chats."""
     from truckmatch import chat_record
     monkeypatch.setattr(chat_record, "DIR", tmp_path / "chats")
+
+
+@pytest.fixture(autouse=True)
+def _call_queue_in_tmp(tmp_path, monkeypatch):
+    """The saved call queue goes to a temp folder in tests, never to logs/call_queue."""
+    from truckmatch import api
+    monkeypatch.setattr(api.call_queue, "store", tmp_path / "call_queue")

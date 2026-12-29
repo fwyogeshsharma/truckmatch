@@ -10,9 +10,15 @@ The backend holds the requests; voice/agent/dial_watch.py takes them one at a ti
 """
 from __future__ import annotations
 
+import json
+import logging
 import re
 import time
-from datetime import date
+from datetime import date, datetime
+from pathlib import Path
+
+log = logging.getLogger("truckmatch.calls")
+RESTORE_MAX_AGE_SECS = 3600     # after a restart, calls waiting longer than this are not dialled (nobody expects them)
 
 IDLE_TTL_SECS = 120             # nobody picking requests up: drop them, never dial later when nobody expects it
 _ONE = re.compile(r"""^\s*call\s+((?:[\d\s+\-,;/&."'“”‘’]|\band\b|\baur\b)*\d(?:[\s,;."'”’])*)$""", re.I)
@@ -188,11 +194,67 @@ def build_deal(load: dict, number: str, name: str = "", truck_no: str = "", stag
 class CallQueue:
     """The numbers still to be dialled, in order. A new command adds to the end of the list."""
 
-    def __init__(self):
+    def __init__(self, store: str | Path | None = None):
         self._items: list[dict] = []
         self._touched = 0.0
         self._out: dict | None = None   # handed to the laptop, result not in yet
         self.requester = ""             # who asked for the call that is on: gets its result
+        self.store = Path(store) if store else None     # one file per user: logs/call_queue/<phone digits>.json
+
+    # ---------------------------------------------------------------- kept across a restart, one file per user
+    @staticmethod
+    def _user(requester: str) -> str:
+        return re.sub(r"\D", "", (requester or "").split("#")[0]) or "unknown"
+
+    def _save(self) -> None:
+        if not self.store:
+            return
+        users: dict[str, dict] = {}
+        for i in self._items:
+            users.setdefault(self._user(i.get("requester", "")), {"items": [], "out": None})["items"].append(i)
+        if self._out:
+            users.setdefault(self._user(self._out.get("requester", "")), {"items": [], "out": None})["out"] = self._out
+        try:
+            self.store.mkdir(parents=True, exist_ok=True)
+            now = datetime.now().isoformat(timespec="seconds")
+            for u, rec in users.items():
+                f = self.store / f"{u}.json"
+                tmp = f.with_suffix(".tmp")
+                tmp.write_text(json.dumps({"saved": now, **rec}, ensure_ascii=False, default=str), encoding="utf-8")
+                tmp.replace(f)                                  # never a half-written file
+            for f in self.store.glob("*.json"):
+                if f.stem not in users:                         # nothing waiting for this user any more
+                    f.unlink(missing_ok=True)
+        except OSError:
+            log.exception("call queue not saved")
+
+    def load(self, max_age_secs: float = RESTORE_MAX_AGE_SECS) -> dict[str, tuple[int, int]]:
+        """After a restart: the saved calls come back, in order. Those saved more than max_age_secs ago are dropped
+        (nobody expects a call so late). Returns {requester: (restored, dropped)}."""
+        out: dict[str, tuple[int, int]] = {}
+        if not self.store or not self.store.exists():
+            return out
+        for f in sorted(self.store.glob("*.json")):
+            try:
+                rec = json.loads(f.read_text(encoding="utf-8"))
+                age = (datetime.now() - datetime.fromisoformat(rec["saved"])).total_seconds()
+            except (OSError, ValueError, KeyError):
+                continue
+            fresh = age <= max_age_secs
+            for i in rec.get("items", []):
+                r = i.get("requester", "")
+                kept, dropped = out.get(r, (0, 0))
+                if fresh and not any(self._key(i) == self._key(w) for w in self._items):
+                    self._items.append(i)
+                    out[r] = (kept + 1, dropped)
+                else:
+                    out[r] = (kept, dropped + (0 if fresh else 1))
+            if rec.get("out") and self._out is None:            # a call that was on: its result may still come
+                self._out = rec["out"]
+                self.requester = self._out.get("requester", "")
+        self._touched = time.monotonic()
+        self._save()
+        return out
 
     def put(self, items: list[dict], requester: str = "") -> int:
         """Adds the numbers that are not waiting already. Returns how many calls are waiting now."""
@@ -204,6 +266,7 @@ class CallQueue:
             if not any(self._key(i) == self._key(w) for w in self._items):
                 self._items.append(i)
         self._touched = time.monotonic()
+        self._save()
         return len(self._items)
 
     @staticmethod
@@ -214,20 +277,29 @@ class CallQueue:
         """The call is over: the next number is wanted now. Booked: one load needs one truck, so the numbers waiting
         for the same load are dropped (not those for other loads). Returns how many were dropped."""
         out, self._out, self._touched = self._out, None, time.monotonic()
-        if not (booked and out):
-            return 0
-        keep = [i for i in self._items if self._key(i)[1:] != self._key(out)[1:]]
-        n, self._items = len(self._items) - len(keep), keep
+        n = 0
+        if booked and out:
+            keep = [i for i in self._items if self._key(i)[1:] != self._key(out)[1:]]
+            n, self._items = len(self._items) - len(keep), keep
+        self._save()
         return n
 
     def drop_load(self, load_id: str) -> int:
         """The waiting calls for one load (its chat was deleted). A call already on goes on."""
         keep = [i for i in self._items if (i.get("load") or {}).get("load_id") != load_id]
         n, self._items = len(self._items) - len(keep), keep
+        self._save()
         return n
 
-    def clear(self) -> int:
-        n, self._items = len(self._items), []
+    def clear(self, phone: str | None = None) -> int:
+        """Drops the waiting calls: one user's ("call stop"), or all. A call already on goes on."""
+        if phone is None:
+            n, self._items = len(self._items), []
+        else:
+            mine = self._user(phone)
+            keep = [i for i in self._items if self._user(i.get("requester", "")) != mine]
+            n, self._items = len(self._items) - len(keep), keep
+        self._save()
         return n
 
     def __len__(self):
@@ -240,4 +312,5 @@ class CallQueue:
             return None
         self._touched, self._out = time.monotonic(), self._items.pop(0)
         self.requester = self._out["requester"]
+        self._save()
         return {k: v for k, v in self._out.items() if k != "requester"}

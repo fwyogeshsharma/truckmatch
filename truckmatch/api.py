@@ -66,7 +66,7 @@ app.add_middleware(
 
 co = Coordinator(Matcher(*_load_models()))
 manager = ConnectionManager()
-call_queue = CallQueue()
+call_queue = CallQueue(os.environ.get("TRUCKMATCH_QUEUE_DIR", Path(__file__).resolve().parent.parent / "logs" / "call_queue"))
 
 
 # ------------------------------------------------------------------ delivery
@@ -984,7 +984,21 @@ def restore() -> int:
 @app.on_event("startup")
 def _restore_on_start():
     log.info("chat restored: %d load(s)", restore())
+    restore_calls()
     threading.Thread(target=_copy_old_data_to_database, daemon=True).start()
+
+
+def restore_calls() -> None:
+    """After a restart: the waiting calls come back from logs/call_queue (per user), and each chat is told."""
+    for requester, (kept, dropped) in call_queue.load().items():
+        phone, chat = _split(requester)
+        if kept:
+            chat_record.write_line(phone, chat, "system", f"The backend restarted: {kept} waiting call(s) are kept and "
+                                   "will go one by one. Type call stop to cancel.")
+        if dropped:
+            chat_record.write_line(phone, chat, "system", f"The backend restarted: {dropped} call(s) waiting for over an "
+                                   "hour were not made. Type call again (or call all) to make them.")
+    log.info("call queue restored: %d waiting", len(call_queue))
 
 
 def _copy_old_data_to_database():
@@ -1124,7 +1138,7 @@ async def _request_call(ck: str, text: str, command=None) -> dict:
     stage = command["stage"]                            # "book" is the second call: terms, then a final yes
     done = {"understood": True, "sent": []}
     if command["mode"] == "stop":
-        await _tell(phone, f"Stopped: {call_queue.clear()} calls not made. A call already on goes on.", chat)
+        await _tell(phone, f"Stopped: {call_queue.clear(phone)} calls not made. A call already on goes on.", chat)
         return done
     p = _pending.get(ck)
     if p and p["load_id"] in co.deals:                  # truck type / date / goods not settled: ask first
@@ -1258,6 +1272,8 @@ class CallResult(BaseModel):
     booked: bool = False
     price: float | None = None
     big_truck: int = 0                                  # a flagged truck size (30 ton) the owner named on the call
+    noisy: bool = False                                 # background talk / noise on the call: a yes is marked "check"
+    ignored_quiet_turns: int = 0                        # quieter voices (people near the owner) that were not taken
     turns: list[dict] = []                              # every line of the call: {"who": "owner" | "agent", "text", "t"}
     duration_secs: float | None = None
     call_id: str = ""
@@ -1396,6 +1412,10 @@ def _note_result(deal, item: dict, r, stage: str) -> str:
     if r.booked:
         e["price"] = r.price
         words = "said yes" + (f" at ₹{r.price:,.0f}" if r.price else "")
+        if r.noisy:                                      # the yes may not be his: our agent confirms it first
+            e["check"] = True
+            words += (" ⚠ CHECK: noisy call" + (f", {r.ignored_quiet_turns} background voice(s) ignored"
+                                                if r.ignored_quiet_turns else "") + ". Confirm this yes before the terms call")
     mark = _MARK[e["status"]]
     shown = mark if words.lower() in mark.lower() else f"{mark} — {words}"
     return f"{e.get('label', '')} · {_who(e)}: {shown}.{tail}\n{_left(deal)}".rstrip()
@@ -1441,6 +1461,7 @@ def _summary(deal, stage: str) -> str:
     if best:
         out.append("\nBest suited (said yes, lowest price first):\n" + "\n".join(
             f"{i}. {e.get('label', '')} · {_who(e)}" + (f" · ₹{e['price']:,.0f}" if e.get("price") else "")
+            + (" ⚠ check (noisy call)" if e.get("check") else "")
             for i, e in enumerate(best, 1)))
     else:
         out.append("\nNobody said yes this time.")

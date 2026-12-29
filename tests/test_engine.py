@@ -683,3 +683,22 @@ def test_the_route_rate_is_kept_changed_and_shown_when_calling(monkeypatch):
     shown = say("call 9876543210", "a")
     assert any("Rate told to the owners: ₹39,900 (5% below your rate ₹42,000" in t for t in shown)
     assert api.call_queue._items[0]["load"]["budget_inr"] == 42000
+
+
+def test_a_yes_on_a_noisy_call_is_marked_check(monkeypatch):
+    import asyncio
+    api, say = _chat(monkeypatch)
+    told = []
+
+    async def tell(phone, text, chat="main"):
+        told.append(text)
+    monkeypatch.setattr(api, "_tell", tell)
+    say("need truck delhi to meerut 12 ton open body tomorrow paint", "a")
+    say("call 9876543210, 9123456780", "a")
+    item = asyncio.run(api.next_call())
+    asyncio.run(api.call_result(api.CallResult(number=item["number"], result="accepted", booked=True, price=9000,
+                                               noisy=True, ignored_quiet_turns=2)))
+    assert any("⚠ CHECK: noisy call, 2 background voice(s) ignored" in t for t in told), told
+    _result(api, True, 8800, said="हाँ ठीक है")                         # a clean call: no mark
+    summary = told[-1]
+    assert "Best suited" in summary and summary.count("⚠ check") == 1 and "T1" in summary.split("⚠ check")[0].splitlines()[-1]

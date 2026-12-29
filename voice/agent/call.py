@@ -159,7 +159,7 @@ async def run_call(chunks, send, clear, ears, mouth, *, mode: str, script: list[
         print("\n   Listen to the agent's offer, then say each line when it appears.", flush=True)
         prompter.show_next()
     await PipelineRunner(handle_sigint=False).run(task)
-    folder = log.save(brain.outcome())
+    folder = log.save({**brain.outcome(), **turn.noise_info()})
     rec_holder["rec"].save(folder / "call.wav")
     if vad_rows:
         import csv

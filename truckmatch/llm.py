@@ -238,6 +238,7 @@ T["voice"] = dict(T["hinglish"], **{
     "carrier_lost": "माफ़ कीजिए, ये लोड अभी बुक हो गया। अगला लोड आपके रूट पर बताएंगे।",
     # Call-only lines (said by the voice agent itself, not by the Coordinator)
     "voice_didnt_catch": "माफ़ कीजिए, ठीक से सुनाई नहीं दिया। एक बार फिर बोलिए?",
+    "quiet_repeat": "माफ़ कीजिए, आपकी आवाज़ साफ़ नहीं आई। ज़रा फ़ोन के पास आकर फिर से बोलिए।",
     "voice_repeat_short": "जी, हमारे पास {origin} से {dest} का लोड है। भाड़ा {price}। {open_q}",
     "voice_go_on": "जी, बोलिए।",
     # The question that is open right now: every answer below ends with it (docs/owner-query-findings.md).
