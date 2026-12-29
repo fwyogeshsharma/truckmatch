@@ -168,3 +168,18 @@ def test_the_terms_are_skipped_only_on_a_short_clear_no():
     assert said[-1] == T["voice"]["book_listen_again"]
     b, said, why = _second(["नहीं, सीधे बुक करो"])                    # a clear no: straight to the final yes
     assert said[-1] == T["voice"]["book_skip"]
+
+
+def test_the_second_call_starts_with_route_date_and_booking_being_confirmed_no_price():
+    from datetime import date
+    from truckmatch.schemas import Load
+    for comp, size, n in (("Berger", "25 ton", "छह शर्तें"), ("Raydean", "20 feet", "एक शर्त"), ("Bajrang Wire", "25 ton", "")):
+        L = Load("L1", "S1", "Ravi", "+919999000111", "lucknow", "kanpur", 12, "open_body", date(2026, 12, 30),
+                 material="paint", company=comp, truck_size=size, budget_inr=40580)
+        d = L.to_dict()
+        d["pickup_date"] = L.pickup_date.isoformat()
+        co, tid = build_deal(d, "+919811111111", stage="book")
+        first = co.outbox[0].text
+        assert "लखनऊ से कानपुर, तीस दिसंबर की लोडिंग के लिए आपकी बुकिंग कन्फ़र्म हो रही है" in first, first
+        assert "रुपये" not in first and "हज़ार" not in first                 # no price on the second call
+        assert (n in first) if n else "बुकिंग पक्की कर दें?" in first         # each company's own terms

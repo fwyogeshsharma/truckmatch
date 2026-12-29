@@ -178,7 +178,8 @@ def build_deal(load: dict, number: str, name: str = "", truck_no: str = "", stag
         co.second_call = {"company": L.company, "groups": groups, "asks": companies.second_call_asks(L.company),
                           "payment": companies.second_call_payment(L.company)}
         co.outbox = []
-        facts = dict(origin=L.origin.title(), dest=L.destination.title(), company=L.company)
+        facts = dict(origin=L.origin.title(), dest=L.destination.title(), company=L.company,
+                     date=L.pickup_date.strftime("%d %b"))          # spoken as "तीस दिसंबर" (as on the first call)
         from .hindi import amount_to_hindi_words
         first = ([co._say("book_open_listen" if len(groups) > 1 else "book_open_listen_one", "voice", **facts, n=amount_to_hindi_words(len(groups), rupaye=False))] if groups
                  else [co._say("book_open_plain", "voice", **facts) + " " + co._say("book_final_plain", "voice")])
