@@ -1,4 +1,5 @@
-"""Each user's chats, saved to files so a backend restart does not lose them. No database.
+"""Each user's chats, kept so a backend restart does not lose them. The database (truckmatch/db.py) is the main copy;
+these files are the backup, used when the database is not running (and when they are newer than it, e.g. it was down).
 
   logs/chats/<phone>/<chat>.json     the chat's state: title, posting being typed, details still open, its load(s)
   logs/chats/<phone>/<chat>.jsonl    every line of the chat, in and out, one JSON per line
@@ -50,7 +51,25 @@ def write_line(phone: str, chat: str, who: str, text: str) -> None:
         log.exception("chat line not saved")
 
 
+def _local(t) -> str:
+    """A database time as the files write it: local time, to the second."""
+    if isinstance(t, datetime):
+        return (t.astimezone() if t.tzinfo else t).replace(tzinfo=None).isoformat(timespec="seconds")
+    return str(t or "")
+
+
 def read_lines(phone: str, chat: str, limit: int = HISTORY_LINES) -> list[dict]:
+    """The chat's last lines: from the database, or from the file if the database is off or the file has newer lines."""
+    from . import db
+    lines = _file_lines(phone, chat, limit)
+    if db.available():
+        rows = [{"at": _local(r["at"]), "who": r["who"], "text": r["text"]} for r in db.chat_messages(_user(phone), safe_chat(chat), limit)]
+        if rows and (not lines or rows[-1]["at"] >= lines[-1].get("at", "")):
+            return rows
+    return lines
+
+
+def _file_lines(phone: str, chat: str, limit: int) -> list[dict]:
     f = DIR / _user(phone) / f"{safe_chat(chat)}.jsonl"
     try:
         lines = f.read_text(encoding="utf-8").splitlines()[-limit:]
@@ -90,10 +109,15 @@ def save(phone: str, chat: str, title: str, draft: dict | None, pending: dict | 
 
 def _read(f: Path) -> dict | None:
     try:
-        rec = json.loads(f.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        return _parse(json.loads(f.read_text(encoding="utf-8")))
+    except (OSError, ValueError, KeyError, TypeError):
         log.warning("chat state unreadable: %s", f)
         return None
+
+
+def _parse(rec: dict) -> dict:
+    """A saved chat state (file or database) made usable: the half-typed posting's time and the loads as Load objects."""
+    rec = json.loads(json.dumps(rec, default=str))              # a copy
     if rec.get("draft"):
         rec["draft"]["at"] = datetime.fromisoformat(rec["draft"]["at"])
     for item in rec.get("loads", []):
@@ -104,13 +128,25 @@ def _read(f: Path) -> dict | None:
 
 
 def load_all() -> list[tuple[str, str, dict]]:
-    """(phone digits, chat id, saved state) for every chat of every user."""
-    out = []
+    """(phone digits, chat id, saved state) for every chat of every user: from the database, and from the files for
+    chats it does not have or has an older state of (it was down)."""
+    from . import db
+    found: dict[tuple[str, str], dict] = {}
     for f in sorted(DIR.glob("*/*.json")):
         rec = _read(f)
         if rec is not None:
-            out.append((f.parent.name, f.stem, rec))
-    return out
+            found[(f.parent.name, f.stem)] = rec
+    if db.available():
+        for row in db.saved_chats():
+            key, state = (row["phone"], row["chat"]), row["state"]
+            old = found.get(key)
+            if old is not None and str(old.get("updated") or "") > str(state.get("updated") or ""):
+                continue                                         # the file is newer
+            try:
+                found[key] = _parse(state)
+            except (ValueError, KeyError, TypeError):
+                log.warning("chat state unreadable in the database: %s", key[1])
+    return [(phone, chat, rec) for (phone, chat), rec in sorted(found.items())]
 
 
 def archive(phone: str, chat: str, lines_only: bool = False) -> None:
@@ -130,7 +166,21 @@ def archive(phone: str, chat: str, lines_only: bool = False) -> None:
 
 
 def list_chats(phone: str) -> list[dict]:
-    """The user's chats, newest first: chat id, title, when, and the id of its newest load."""
+    """The user's chats, newest first: chat id, title, when, and the id of its newest load (database and files together;
+    the newer one counts)."""
+    from . import db
+    found = {c["chat"]: c for c in _file_chats(phone)}
+    if db.available():
+        for r in db.user_chats(_user(phone)):
+            c = {"chat": r["chat"], "title": r["title"] or "New chat", "created": _local(r["created_at"]),
+                 "updated": _local(r["updated_at"]), "load_id": r["load_id"]}
+            if r["chat"] not in found or c["updated"] >= (found[r["chat"]].get("updated") or ""):
+                found[r["chat"]] = c
+    out = sorted(found.values(), key=lambda c: c.get("updated") or "", reverse=True)
+    return out[:LIST_CHATS]
+
+
+def _file_chats(phone: str) -> list[dict]:
     out = []
     for f in (DIR / _user(phone)).glob("*.json"):
         try:
@@ -140,5 +190,4 @@ def list_chats(phone: str) -> list[dict]:
         loads = rec.get("loads") or []
         out.append({"chat": f.stem, "title": rec.get("title") or "New chat", "created": rec.get("created"),
                     "updated": rec.get("updated"), "load_id": loads[-1]["load"]["load_id"] if loads else None})
-    out.sort(key=lambda c: c.get("updated") or "", reverse=True)
-    return out[:LIST_CHATS]
+    return out

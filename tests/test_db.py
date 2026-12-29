@@ -1,6 +1,7 @@
 """The local PostgreSQL: loads, calls with every line said, bookings and the price per ton of a route. Uses its own database
 (truckmatch_test, created and dropped here); skipped if PostgreSQL is not running."""
 import asyncio
+import os
 from datetime import date
 
 import pytest
@@ -11,8 +12,9 @@ from truckmatch import api, db
 from truckmatch.calls import CallQueue
 from truckmatch.schemas import Load
 
-ADMIN = "postgresql://localhost:5433/postgres"
-TEST = "postgresql://localhost:5433/truckmatch_test"
+SERVER = os.environ.get("TRUCKMATCH_TEST_PG", "postgresql://localhost:5433")      # another server: e.g. a Docker one
+ADMIN = SERVER + "/postgres"
+TEST = SERVER + "/truckmatch_test"
 
 
 @pytest.fixture()
@@ -205,7 +207,7 @@ def test_the_chats_state_title_and_load_are_kept_and_clear_and_delete_only_mark(
     from truckmatch import chat_record
     monkeypatch.setattr(chat_record, "DIR", tmp_path)
     L = _load("CH1")
-    deal = type("D", (), {"load": L, "lang": "en", "state": "quoted", "price": None, "booked_truck": None})()
+    deal = type("D", (), {"load": L, "lang": "en", "state": "quoted", "price": None, "booked_truck": None, "calls": []})()
     chat_record.write_line("+919800000020", "t1", "user", "hello")
     chat_record.save("+919800000020", "t1", "Pune → Chennai", None, {"missing": ["goods missing"]}, [deal])
     row = db.user_chats("+919800000020")[0]

@@ -3,6 +3,8 @@
   loads        one row per load posted (route, weight, truck size, company, goods) and what it ended as
   calls        one row per call: the number, the stage (call / book), how it ended, the price and the price per ton
   call_turns   every line of every call, in order: what the truck owner said and what the agent said
+  call_traces  the whole recorded conversation of a call (kept apart, so the calls table stays light)
+  users, chats each login and its chats (title, load, the chat's saved state); the main copy, the chat files are a backup
   messages     every chat line (what the user said, what the agent said)
   bookings     (view) the booked loads: route, company, price, price per ton, the truck owner's number
 
@@ -10,13 +12,17 @@ The questions it answers: what did this truck owner say last time, at what price
 did it cost us last time (see route_history / owner_history / list_calls).
 
 If the database is not reachable the app goes on without it: nothing here may stop a call or a chat.
+Writes go on one background thread, in order, so a chat reply never waits for the database; a read first waits (at most
+a few seconds) for the writes queued before it. A few open connections are kept and reused. Rupee amounts are whole rupees.
 Run it with the Homebrew PostgreSQL 17 on port 5433 (the machine's own PostgreSQL 15 keeps 5432):
   brew services start postgresql@17        createdb -p 5433 -h /tmp truckmatch
 """
 from __future__ import annotations
 
+import atexit
 import logging
 import os
+import queue
 import threading
 from datetime import datetime
 
@@ -31,9 +37,21 @@ try:
 except ImportError:                                         # pip install "psycopg[binary]"
     psycopg = None
 
+POOL_MAX = 4               # open connections kept for reuse
+QUEUE_MAX = 5000           # writes waiting for the database; past this one is dropped (the chat files still have it)
+READ_WAIT_SECS = 3.0       # a read first waits (at most this long) for the writes queued before it
+
 _lock = threading.Lock()
 _ready = False
 _failed_at = 0.0
+_pool: list = []                       # idle (url, connection), reused
+_pool_lock = threading.Lock()
+_known: set = set()                    # (phone, chat) whose user and chat rows exist: not made again on every line
+_q: queue.Queue = queue.Queue(maxsize=QUEUE_MAX)
+_cv = threading.Condition()
+_queued = 0
+_done = 0
+_writer: threading.Thread | None = None
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS loads (
@@ -49,9 +67,9 @@ CREATE TABLE IF NOT EXISTS loads (
     truck_feet     TEXT NOT NULL DEFAULT '',
     material       TEXT NOT NULL DEFAULT '',
     pickup_date    DATE,
-    budget_inr     DOUBLE PRECISION,
+    budget_inr     BIGINT,
     state          TEXT NOT NULL DEFAULT 'posted',
-    agreed_price_inr DOUBLE PRECISION,
+    agreed_price_inr BIGINT,
     price_per_ton  DOUBLE PRECISION,
     booked_number  TEXT NOT NULL DEFAULT '',
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -71,7 +89,7 @@ CREATE TABLE IF NOT EXISTS calls (
     ended_at       TIMESTAMPTZ,
     result         TEXT NOT NULL DEFAULT 'dialling',
     booked         BOOLEAN NOT NULL DEFAULT FALSE,
-    price_inr      DOUBLE PRECISION,
+    price_inr      BIGINT,
     price_per_ton  DOUBLE PRECISION,
     big_truck      INTEGER NOT NULL DEFAULT 0,
     duration_secs  DOUBLE PRECISION,
@@ -90,9 +108,33 @@ CREATE TABLE IF NOT EXISTS call_turns (
 );
 CREATE INDEX IF NOT EXISTS call_turns_call ON call_turns (call_row, n);
 
--- the whole conversation as the voice laptop recorded it (every turn, what was understood, why the agent said each line)
-ALTER TABLE calls ADD COLUMN IF NOT EXISTS trace JSONB;
-ALTER TABLE calls ADD COLUMN IF NOT EXISTS owner_cap_inr DOUBLE PRECISION;      -- the most this call could pay (from his last deal)
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS owner_cap_inr BIGINT;      -- the most this call could pay (from his last deal)
+
+-- the whole conversation as the voice laptop recorded it (every turn, what was understood, why the agent said each line):
+-- kept apart from calls, so listing and counting calls stays light
+CREATE TABLE IF NOT EXISTS call_traces (
+    call_row  BIGINT PRIMARY KEY REFERENCES calls(id) ON DELETE CASCADE,
+    trace     JSONB NOT NULL
+);
+DO $$
+BEGIN
+    -- an older database: the traces move out of calls (copied first, then the column goes)
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = current_schema() AND table_name = 'calls' AND column_name = 'trace') THEN
+        INSERT INTO call_traces (call_row, trace) SELECT id, trace FROM calls WHERE trace IS NOT NULL ON CONFLICT DO NOTHING;
+        ALTER TABLE calls DROP COLUMN trace;
+    END IF;
+    -- an older database: rupee amounts become whole rupees (the bookings view is made again below)
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_schema = current_schema() AND table_name = 'calls' AND column_name = 'price_inr'
+                 AND data_type = 'double precision') THEN
+        DROP VIEW IF EXISTS bookings;
+        ALTER TABLE loads ALTER COLUMN budget_inr TYPE BIGINT USING round(budget_inr),
+                          ALTER COLUMN agreed_price_inr TYPE BIGINT USING round(agreed_price_inr);
+        ALTER TABLE calls ALTER COLUMN price_inr TYPE BIGINT USING round(price_inr),
+                          ALTER COLUMN owner_cap_inr TYPE BIGINT USING round(owner_cap_inr);
+    END IF;
+END $$;
 ALTER TABLE call_turns ADD COLUMN IF NOT EXISTS why TEXT NOT NULL DEFAULT '';
 ALTER TABLE call_turns ADD COLUMN IF NOT EXISTS meta JSONB;
 
@@ -143,6 +185,41 @@ def _connect():
     return psycopg.connect(URL, autocommit=True, connect_timeout=2, row_factory=dict_row)
 
 
+def _close(c) -> None:
+    try:
+        c.close()
+    except Exception:
+        pass
+
+
+def _drop_pool() -> None:
+    with _pool_lock:
+        old = _pool[:]
+        _pool.clear()
+    for _, c in old:
+        _close(c)
+
+
+def _take():
+    """An open connection: a kept one if there is one, else a new one."""
+    with _pool_lock:
+        while _pool:
+            url, c = _pool.pop()
+            if url == URL and not c.closed and not getattr(c, "broken", False):
+                return url, c
+            _close(c)
+    return URL, _connect()
+
+
+def _give(url: str, c) -> None:
+    """Back to the kept ones (at most POOL_MAX), or closed."""
+    with _pool_lock:
+        if url == URL and not c.closed and not getattr(c, "broken", False) and len(_pool) < POOL_MAX:
+            _pool.append((url, c))
+            return
+    _close(c)
+
+
 def available() -> bool:
     """True if the database can be used now (created on first use). Tries again at most every 20 seconds."""
     global _ready, _failed_at
@@ -154,7 +231,11 @@ def available() -> bool:
     if time.monotonic() - _failed_at < 20 and _failed_at:
         return False
     with _lock:
+        if _ready:
+            return True
         try:
+            _drop_pool()                                    # e.g. the database was recreated: no old connections
+            _known.clear()
             with _connect() as c:
                 c.execute(SCHEMA)
             _ready = True
@@ -165,23 +246,113 @@ def available() -> bool:
     return _ready
 
 
-def _run(sql: str, args: tuple = (), fetch: str = "") :
-    """Runs one statement. fetch: "one" / "all" / "" . Never raises: returns None (or []) if the database fails."""
+def _use(fn, default=None):
+    """fn(connection) on a kept connection. Never raises: default if the database fails. A kept connection that went
+    stale (the database restarted) is replaced once."""
+    global _ready, _failed_at
     if not available():
-        return [] if fetch == "all" else None
+        return default
+    for attempt in (1, 2):
+        c = None
+        try:
+            url, c = _take()
+            out = fn(c)
+            _give(url, c)
+            return out
+        except psycopg.OperationalError:
+            if c is not None:
+                _close(c)
+            if attempt == 1:
+                continue
+            import time
+            _ready, _failed_at = False, time.monotonic()    # unreachable: wait before trying again
+            log.warning("database unreachable: the app goes on without it")
+        except Exception:
+            if c is not None:
+                _close(c)
+            _ready = False                                  # e.g. a table was dropped: make the tables again next time
+            log.exception("database statement failed")
+        return default
+    return default
+
+
+def _run(sql: str, args: tuple | dict = (), fetch: str = ""):
+    """Runs one statement now. fetch: "one" / "all" / "count" (rows changed) / "" (True when done). Waits first for the
+    writes queued before it. Never raises: None (or []) if the database fails."""
+    flush()
+    def go(c):
+        cur = c.execute(sql, args)
+        if fetch == "all":
+            return cur.fetchall()
+        if fetch == "one":
+            return cur.fetchone()
+        if fetch == "count":
+            return cur.rowcount
+        return True
+    return _use(go, [] if fetch == "all" else None)
+
+
+def _many(sql: str, rows: list) -> None:
+    """One statement for many rows, on one connection."""
+    if rows:
+        _use(lambda c: c.cursor().executemany(sql, rows))
+
+
+# ------------------------------------------------------------------ the writer (writes in order, in the background)
+def _mark_done() -> None:
+    global _done
+    with _cv:
+        _done += 1
+        _cv.notify_all()
+
+
+def _write_loop() -> None:
+    while True:
+        job = _q.get()
+        try:
+            job() if callable(job) else _run(*job)
+        except Exception:
+            log.exception("database write failed")
+        finally:
+            _mark_done()
+
+
+def _write(job) -> None:
+    """A write, queued: the chat or the call goes on at once, the database catches up a moment later, in order.
+    job: (sql, args) or a function."""
+    global _queued, _writer
+    if not ENABLED or psycopg is None:
+        return
+    with _cv:
+        if _writer is None or not _writer.is_alive():
+            _writer = threading.Thread(target=_write_loop, name="db-writer", daemon=True)
+            _writer.start()
+        _queued += 1
     try:
-        with _connect() as c:
-            cur = c.execute(sql, args)
-            if fetch == "all":
-                return cur.fetchall()
-            if fetch == "one":
-                return cur.fetchone()
-    except Exception:
-        global _ready
-        _ready = False                                      # e.g. the database was recreated: make the tables again next time
-        log.exception("database statement failed")
-        return [] if fetch == "all" else None
-    return None
+        _q.put_nowait(job)
+    except queue.Full:
+        log.warning("database writes falling behind: one dropped (the chat files still have it)")
+        _mark_done()
+
+
+def flush(timeout: float = READ_WAIT_SECS) -> bool:
+    """Waits until the writes queued so far are in the database (at most timeout seconds). True: all written."""
+    if not ENABLED or psycopg is None or threading.current_thread() is _writer:
+        return True
+    with _cv:
+        target = _queued
+        return _cv.wait_for(lambda: _done >= target, timeout)
+
+
+atexit.register(flush, 5.0)
+
+
+def _rupees(x):
+    """A rupee amount as whole rupees (None stays None)."""
+    try:
+        return int(round(float(x))) if x is not None else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _num(x):
@@ -194,7 +365,7 @@ def _num(x):
 # ------------------------------------------------------------------ writing
 def save_load(L, state: str = "posted") -> None:
     """A load, when it is posted or changed (the same load id is updated)."""
-    _run("""INSERT INTO loads (load_id, company, phone, origin, destination, weight_tonnes, truck_type, truck_size, truck_wheels,
+    _write(("""INSERT INTO loads (load_id, company, phone, origin, destination, weight_tonnes, truck_type, truck_size, truck_wheels,
                                 truck_feet, material, pickup_date, budget_inr, state)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
             ON CONFLICT (load_id) DO UPDATE SET company=EXCLUDED.company, truck_type=EXCLUDED.truck_type,
@@ -203,11 +374,11 @@ def save_load(L, state: str = "posted") -> None:
               budget_inr=EXCLUDED.budget_inr""",
          (L.load_id, L.company or "", L.phone or "", L.origin, L.destination, L.weight_tonnes, L.truck_type or "",
           L.truck_size or "", getattr(L, "truck_wheels", "") or "", getattr(L, "truck_feet", "") or "", L.material or "",
-          L.pickup_date, _num(getattr(L, "budget_inr", None)), state))
+          L.pickup_date, _rupees(getattr(L, "budget_inr", None)), state)))
 
 
 def set_load_state(load_id: str, state: str) -> None:
-    _run("UPDATE loads SET state=%s WHERE load_id=%s", (state, load_id))
+    _write(("UPDATE loads SET state=%s WHERE load_id=%s", (state, load_id)))
 
 
 def owner_price_cap(number: str, origin: str, destination: str, weight: float, days: int = 90) -> dict | None:
@@ -232,7 +403,7 @@ def call_started(item: dict) -> int | None:
     row = _run("""INSERT INTO calls (load_id, number, stage, company, requested_by, owner_cap_inr) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
                (load.get("load_id") if load else None, item.get("number", ""), item.get("stage", "call"),
                 (load or {}).get("company", "") or "", item.get("requester", "") or "",
-                _num((item.get("owner_cap") or {}).get("amount"))), fetch="one")
+                _rupees((item.get("owner_cap") or {}).get("amount"))), fetch="one")
     if row and load.get("load_id") and not _run("SELECT 1 FROM loads WHERE load_id=%s", (load["load_id"],), "one"):
         _run("UPDATE calls SET load_id=NULL WHERE id=%s", (row["id"],))          # a demo load that was never saved
     return row["id"] if row else None
@@ -242,7 +413,18 @@ def call_finished(db_id: int | None, number: str, result: str, booked: bool, pri
                   duration=None, call_id: str = "", turns: list | None = None, load: dict | None = None,
                   trace: dict | None = None) -> None:
     """How a call ended, every line said on it, and (a booking) the price and the price per ton on the load.
-    trace: the whole conversation as the voice laptop recorded it. A report sent again (same call_id) fills the same row."""
+    trace: the whole conversation as the voice laptop recorded it. A report sent again (same call_id) fills the same row.
+    Written in the background (what is sent is taken now)."""
+    import json
+    turns = [(t.get("who", ""), str(t["text"])[:4000], _num(t.get("t")), str(t.get("why") or "")[:500],
+              json.dumps(t["meta"], ensure_ascii=False, default=str) if t.get("meta") else None)
+             for t in (turns or []) if t.get("text")]
+    trace = json.dumps(trace, ensure_ascii=False, default=str) if trace else None
+    load = dict(load or {})
+    _write(lambda: _call_finished(db_id, number, result, booked, price, big_truck, duration, call_id, turns, load, trace))
+
+
+def _call_finished(db_id, number, result, booked, price, big_truck, duration, call_id, turns, load, trace) -> None:
     if db_id is None and call_id:
         row = _run("SELECT id FROM calls WHERE call_id=%s AND number=%s ORDER BY id DESC LIMIT 1", (call_id, number), "one")
         db_id = row["id"] if row else None
@@ -257,18 +439,16 @@ def call_finished(db_id: int | None, number: str, result: str, booked: bool, pri
     if db_id is None:
         return
     weight = _num((load or {}).get("weight_tonnes"))
-    price = _num(price)
+    price = _rupees(price)
     per_ton = round(price / weight, 2) if price and weight else None
-    import json
     _run("""UPDATE calls SET ended_at=now(), result=%s, booked=%s, price_inr=%s, price_per_ton=%s, big_truck=%s,
-            duration_secs=%s, call_id=%s, trace=%s WHERE id=%s""",
-         (result, bool(booked), price, per_ton, int(big_truck or 0), _num(duration), call_id or "",
-          json.dumps(trace, ensure_ascii=False, default=str) if trace else None, db_id))
-    for n, t in enumerate(turns or [], 1):
-        if t.get("text"):
-            _run("INSERT INTO call_turns (call_row, n, who, text, at_secs, why, meta) VALUES (%s,%s,%s,%s,%s,%s,%s)",
-                 (db_id, n, t.get("who", ""), str(t["text"])[:4000], _num(t.get("t")), str(t.get("why") or "")[:500],
-                  json.dumps(t["meta"], ensure_ascii=False, default=str) if t.get("meta") else None))
+            duration_secs=%s, call_id=%s WHERE id=%s""",
+         (result, bool(booked), price, per_ton, int(big_truck or 0), _num(duration), call_id or "", db_id))
+    if trace:
+        _run("""INSERT INTO call_traces (call_row, trace) VALUES (%s,%s)
+                ON CONFLICT (call_row) DO UPDATE SET trace=EXCLUDED.trace""", (db_id, trace))
+    _many("INSERT INTO call_turns (call_row, n, who, text, at_secs, why, meta) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+          [(db_id, n, *t) for n, t in enumerate(turns, 1)])
     if booked and (load or {}).get("load_id"):
         _run("""UPDATE loads SET state='booked', agreed_price_inr=COALESCE(%s, agreed_price_inr),
                 price_per_ton=COALESCE(%s, price_per_ton), booked_number=%s, booked_at=now() WHERE load_id=%s""",
@@ -282,40 +462,70 @@ def _ukey(phone: str) -> str:
 
 def save_user(user: dict) -> None:
     """A user, when he registers or opens the app (the same login is updated)."""
-    _run("""INSERT INTO users (phone, name, role, company, registered_at) VALUES (%s,%s,%s,%s,%s)
+    _write(("""INSERT INTO users (phone, name, role, company, registered_at) VALUES (%s,%s,%s,%s,%s)
             ON CONFLICT (phone) DO UPDATE SET name=EXCLUDED.name, role=EXCLUDED.role, company=EXCLUDED.company, last_seen_at=now()""",
-         (_ukey(user.get("phone")), user.get("name") or "", user.get("role") or "", user.get("company") or "",
-          user.get("registered_at")))
+            (_ukey(user.get("phone")), user.get("name") or "", user.get("role") or "", user.get("company") or "",
+             user.get("registered_at"))))
+
+
+_NEW_USER = "WITH u AS (INSERT INTO users (phone) VALUES (%(p)s) ON CONFLICT DO NOTHING) "
 
 
 def _chat_row(phone: str, chat: str) -> None:
-    _run("INSERT INTO users (phone) VALUES (%s) ON CONFLICT DO NOTHING", (_ukey(phone),))
-    _run("INSERT INTO chats (phone, chat) VALUES (%s,%s) ON CONFLICT DO NOTHING", (_ukey(phone), chat))
+    """The user's row and the chat's row, made once (then remembered)."""
+    key = (_ukey(phone), chat)
+    if key not in _known and _run(_NEW_USER + "INSERT INTO chats (phone, chat) VALUES (%(p)s,%(c)s) ON CONFLICT DO NOTHING",
+                                  {"p": key[0], "c": chat}):
+        _known.add(key)
 
 
 def save_message(phone: str, chat: str, who: str, text: str, at: str | None = None) -> None:
-    """One chat line of this login's chat. at: when it was said (a line saved earlier, from the old files)."""
-    _chat_row(phone, chat)
-    _run("INSERT INTO messages (phone, chat, who, text, at) VALUES (%s,%s,%s,%s,COALESCE(%s::timestamptz, now()))",
-         (_ukey(phone), chat, who, text[:4000], at))
-    _run("UPDATE chats SET updated_at=now(), deleted_at=NULL WHERE phone=%s AND chat=%s", (_ukey(phone), chat))
+    """One chat line of this login's chat. at: when it was said (a line saved earlier, from the old files).
+    Written in the background, as one statement."""
+    _write(lambda: _save_message(_ukey(phone), chat, who, text[:4000], at))
+
+
+def _save_message(p: str, chat: str, who: str, text: str, at) -> None:
+    a = {"p": p, "c": chat, "who": who, "text": text, "at": at}
+    line = "INSERT INTO messages (phone, chat, who, text, at) {} %(p)s,%(c)s,%(who)s,%(text)s,COALESCE(%(at)s::timestamptz, now())"
+    if (p, chat) in _known:                     # the chat is there: its time moves and the line goes in (if it is still there)
+        if _run("WITH c AS (UPDATE chats SET updated_at=now(), deleted_at=NULL WHERE phone=%(p)s AND chat=%(c)s RETURNING 1) "
+                + line.format("SELECT") + " WHERE EXISTS (SELECT 1 FROM c)", a, "count"):
+            return
+        _known.discard((p, chat))
+    if _run(_NEW_USER + ", m AS (" + line.format("VALUES (") + ")) "
+            "INSERT INTO chats (phone, chat) VALUES (%(p)s,%(c)s) ON CONFLICT (phone, chat) DO UPDATE SET updated_at=now(), deleted_at=NULL", a):
+        _known.add((p, chat))
 
 
 def save_chat(phone: str, chat: str, title: str, state: dict | None, load: dict | None = None) -> None:
-    """The chat's state after a message: its title, its load and the whole saved state."""
+    """The chat's state after a message: its title, its load and the whole saved state. Written in the background."""
     import json
-    _chat_row(phone, chat)
-    _run("""UPDATE chats SET title=%s, company=%s, load_id=%s, state=%s, updated_at=now(), deleted_at=NULL
-            WHERE phone=%s AND chat=%s""",
-         (title or "New chat", (load or {}).get("company", "") or "", (load or {}).get("load_id"),
-          json.dumps(state, ensure_ascii=False, default=str) if state else None, _ukey(phone), chat))
+    a = {"p": _ukey(phone), "c": chat, "title": title or "New chat", "company": (load or {}).get("company", "") or "",
+         "load": (load or {}).get("load_id"), "state": json.dumps(state, ensure_ascii=False, default=str) if state else None}
+    _write(lambda: _save_chat(a))
+
+
+def _save_chat(a: dict) -> None:
+    key = (a["p"], a["c"])
+    if _run(("" if key in _known else _NEW_USER) +
+            """INSERT INTO chats (phone, chat, title, company, load_id, state) VALUES (%(p)s,%(c)s,%(title)s,%(company)s,%(load)s,%(state)s)
+               ON CONFLICT (phone, chat) DO UPDATE SET title=EXCLUDED.title, company=EXCLUDED.company, load_id=EXCLUDED.load_id,
+               state=EXCLUDED.state, updated_at=now(), deleted_at=NULL""", a):
+        _known.add(key)
 
 
 def archive_chat(phone: str, chat: str, lines_only: bool = False) -> None:
     """Cleared (the lines) or deleted (the chat) in the app: marked here, never erased."""
-    _run("UPDATE messages SET archived_at=now() WHERE phone=%s AND chat=%s AND archived_at IS NULL", (_ukey(phone), chat))
+    p = _ukey(phone)
+    _write(("UPDATE messages SET archived_at=now() WHERE phone=%s AND chat=%s AND archived_at IS NULL", (p, chat)))
     if not lines_only:
-        _run("UPDATE chats SET deleted_at=now() WHERE phone=%s AND chat=%s", (_ukey(phone), chat))
+        _write(("UPDATE chats SET deleted_at=now() WHERE phone=%s AND chat=%s", (p, chat)))
+
+
+def saved_chats() -> list[dict]:
+    """Every chat (not deleted) with its saved state, for a restart: phone digits, chat id, state, when it changed."""
+    return _run("SELECT phone, chat, state, updated_at FROM chats WHERE deleted_at IS NULL AND state IS NOT NULL", fetch="all") or []
 
 
 def backfill_chats(folder) -> int:
@@ -346,15 +556,16 @@ def backfill_chats(folder) -> int:
             lines = f.read_text(encoding="utf-8").splitlines()
         except OSError:
             continue
+        rows = []
         for line in lines:
             try:
                 r = json.loads(line)
             except ValueError:
                 continue
             if r.get("text"):
-                _run("INSERT INTO messages (phone, chat, who, text, at) VALUES (%s,%s,%s,%s,COALESCE(%s::timestamptz, now()))",
-                     (phone, chat, r.get("who", ""), str(r["text"])[:4000], r.get("at")))
-                n += 1
+                rows.append((phone, chat, r.get("who", ""), str(r["text"])[:4000], r.get("at")))
+        _many("INSERT INTO messages (phone, chat, who, text, at) VALUES (%s,%s,%s,%s,COALESCE(%s::timestamptz, now()))", rows)
+        n += len(rows)
     return n
 
 
@@ -417,7 +628,7 @@ def call_turns(call_row: int) -> list[dict]:
 
 def call_trace(call_row: int) -> dict | None:
     """The whole recorded conversation of one call (what the voice laptop saved)."""
-    row = _run("SELECT trace FROM calls WHERE id=%s", (call_row,), "one")
+    row = _run("SELECT trace FROM call_traces WHERE call_row=%s", (call_row,), "one")
     return row["trace"] if row else None
 
 
