@@ -235,6 +235,9 @@ def sizes_in(text: str) -> list[tuple[float, str]]:
     """[(25.0, "tonnes"), (12.0, "wheels")] for "25 टन" / "पच्चीस ton" / "बारह चक्के": a number followed by a unit."""
     from .hindi import _key, _num, normalize, tokens
     units = {_key(normalize(w)): dim for dim, ws in _UNIT_WORDS.items() for w in ws.split()}
+    # The ears hear "टन की" as "टंकी" (tanker) and "टन" as "टंग": "नौ टंकी गाड़ी है" is a 9 ton truck.
+    text = re.sub(r"(?<![\u0900-\u097f])टंकी(?![\u0900-\u097f])", "टन की", text or "")
+    text = re.sub(r"(?<![\u0900-\u097f])टंग(?![\u0900-\u097f])", "टन", text)
     toks, out = tokens(text), []
     for i, t in enumerate(toks[:-1]):
         n, dim = _num(t), units.get(_key(toks[i + 1]))

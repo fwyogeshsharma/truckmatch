@@ -97,11 +97,11 @@ def test_only_price_lines_ask_to_confirm():
         assert "कन्फ़र्म" not in said and said.endswith("।"), said
     assert _call(["ट्रक कौन सा चाहिए"])[2][-1] == "कंटेनर गाड़ी चाहिए।"
     assert _call(["भाड़ा कितना है"])[2][-1].endswith("कन्फ़र्म कीजिए।")
-    b, _, said = _call(["ट्रक कौन सा चाहिए", "हाँ"])                       # a clear yes books at once
+    b, _, said = _call(["ट्रक कौन सा चाहिए", "हाँ", "हाँ"])                 # a yes, read back once, books
     assert b.outcome()["booked"] and "एजेंट आपको कॉल करके कन्फ़र्म करेगा" in said[-1]
     # a yes only the model heard is asked once ("पक्का?"); a question meanwhile repeats that question
     said = _call(["अरे भाई गाड़ी तो लगा दूँगा मैं", "ट्रक कौन सा चाहिए"], decision="accept")[2][-1]
-    assert said.endswith("हाँ या नहीं बोलिए।")
+    assert said.endswith("में कन्फ़र्म कीजिए। हाँ या नहीं बोलिए।")
 
 
 def test_what_and_how_much_is_the_load():
@@ -125,11 +125,13 @@ def test_no_or_not_free_says_we_will_call_again_and_ends():
 
 
 def test_one_question_on_a_call():
-    """The owner hears "कन्फ़र्म कीजिए" once: his clear yes, or his own lower figure, books straight away."""
+    """A bare yes (may be someone near the owner) gets "अच्छा, फिर ₹X में पक्का?" once; his own figure books at once."""
     for reply in ("हाँ", "हाँ जी ठीक है", "कन्फर्म", "पक्का"):
         b, _, said = _call([reply])
-        assert b.outcome()["booked"] and len(said) == 1, (reply, said)      # straight to the booking line
-        assert "पक्का?" not in said[-1] and said[-1].endswith("हमारा एजेंट आपको कॉल करके कन्फ़र्म करेगा। धन्यवाद।")
+        assert not b.outcome()["booked"] and said[-1].startswith("अच्छा, फिर") and said[-1].endswith("में पक्का?"), reply
+        b, _, said = _call([reply, "हाँ"])
+        assert b.outcome()["booked"] and len(said) == 2, (reply, said)
+        assert said[-1].endswith("हमारा एजेंट आपको कॉल करके कन्फ़र्म करेगा। धन्यवाद।")
     b, _, said = _call(["साठ हजार में कर दूंगा"])                          # below our offer: booked at his figure
     assert b.outcome()["booked"] and b.outcome()["price"] == 60000 and "साठ हज़ार" in said[-1]
 
@@ -145,3 +147,15 @@ def test_owner_insists_on_the_goods():
         assert said[-1] == "ठीक है सर, हमारा एजेंट आपको कॉल करेगा। धन्यवाद।" and b.ending, ask
     b, _, said = _call(["लोड क्या है", "माल क्या है"])                     # goods known (paint): just answered
     assert said[-1].startswith("पेंट का माल है") and not b.ending
+
+
+def test_a_no_inside_a_long_mixed_reply_does_not_end_the_call():
+    b, _, said = _call(["अभी दस मिनट ड्राइवर को फ़ोन करो रह गया नहीं भाई चाय ले आओ"], decision="unclear")
+    assert not b.ending and said[-1].endswith("हाँ या नहीं बोलिए।"), said
+    b, _, said = _call(["नहीं भाई"])                                  # a short no still closes politely
+    assert b.ending and "फिर कभी कॉल" in said[-1]
+
+
+def test_pata_nahi_is_not_a_no():
+    from truckmatch.llm import classify_reply
+    assert classify_reply("पता नहीं भाई")[0] == "unclear" and classify_reply("pata nahi")[0] == "unclear"

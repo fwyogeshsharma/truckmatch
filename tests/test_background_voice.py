@@ -17,6 +17,8 @@ class _Ears:
 def tt(monkeypatch):
     t = HindiTurnTaker.__new__(HindiTurnTaker)          # no models: only the loudness rules are tested
     t.owner_db, t.ignored_quiet, t.empty_turns, t.floor, t.voiced = None, 0, 0, [], []
+    t.owner_levels, t.quiet_streak, t.chunk_secs, t.forced_turns = [], 0, 0.032, 0
+    t.bot_chunks = t.bot_voiced = 0
     return t
 
 
@@ -75,5 +77,40 @@ def test_a_quiet_voice_asks_the_owner_to_repeat_but_not_every_time(monkeypatch):
 
 
 def test_before_the_owner_answers_the_loudest_voice_is_his(tt):
-    tt.voiced = [-40.0] * 80 + [-20.0] * 20                # chatter, then the owner's louder voice
+    tt.voiced = [-40.0] * 900 + [-40.0] * 110 + [-20.0] * 50   # 30 s of chatter, then 1.6 s of the owner
     assert tt._owner_ref() == pytest.approx(-20) and tt._too_quiet(-40) and not tt._too_quiet(-22)
+
+
+def test_one_loud_bystander_turn_does_not_move_the_owner_level(tt):
+    for level in (-25.0, -24.0, -5.0):                      # two owner replies, then one very loud one
+        tt._taken_turn(level, "हाँ")
+    assert tt.owner_db == pytest.approx(-24) and not tt._too_quiet(-26)   # the owner is still heard
+
+
+def test_quiet_turns_in_a_row_learn_the_owner_level_again(tt):
+    tt._taken_turn(-15.0, "हाँ")
+    for _ in range(cfg.QUIET_RELEARN_AFTER - 1):
+        tt._quiet_turn()
+    assert tt.owner_db == -15.0
+    tt._quiet_turn()                                        # he moved the phone away: not deaf to him for ever
+    assert tt.owner_db is None and tt.ignored_quiet == cfg.QUIET_RELEARN_AFTER
+
+
+def test_a_gap_inside_a_word_is_not_cut_out(tt):
+    """ "हाँ पक्का": the silent "क्क" (30-50 dB down for a few chunks) must not split the word into pieces."""
+    tt.owner_db, tt.recent_power = -11.0, []
+    levels = [-14.9, -12.2, -14.8, -14.8, -16.0, -18.0, -41.3, -65.0, -21.6, -15.2, -16.0, -19.0]
+    gated = []
+    for lv in levels:
+        tt.recent_power = (tt.recent_power + [10 ** (lv / 10)])[-9:]
+        gated.append(tt._too_quiet(10 * np.log10(np.mean(tt.recent_power))))
+    assert not any(gated), gated
+
+
+def test_background_talk_is_told_by_speech_while_the_agent_talks(tt):
+    tt.bot_chunks, tt.bot_voiced = 200, 3                  # a quiet room: nothing over the agent
+    assert not tt.background_talk() and not tt.noisy()
+    tt.bot_voiced = 120                                     # people talking all the time
+    assert tt.background_talk() and tt.noisy()
+    tt.bot_chunks, tt.bot_voiced = 20, 20                   # too little heard yet to judge
+    assert not tt.background_talk()

@@ -14,7 +14,7 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
 from truckmatch import companies
 from truckmatch.agents import Coordinator
-from truckmatch.llm import T, classify_reply
+from truckmatch.llm import T, classify_reply, is_walkaway
 from truckmatch.owner_queries import ENDS_CALL, call_intent
 from voice import call_settings as cfg
 from voice.agent.frames import OwnerSpeechFrame, QuietSpeechFrame
@@ -155,6 +155,11 @@ class TruckMatchBrain(FrameProcessor):
             else:
                 self.part += 1
                 await self._say(self._part_line(), f"yes: next part ({self.part + 1})")
+        elif decision == "reject" and self.part < 0 and not self._clear_no(text):
+            # Skipping every term needs a short, clear no. A long or mixed reply (people talking near him: "... पता नहीं
+            # भाई ...") or "पता नहीं" is not one: the question is asked again.
+            self.unclear += 1
+            await self._say(T["voice"]["book_listen_again"], "second call: no to listening not clear, asked again")
         elif decision == "reject" and self.part < 0:                # does not want to listen: the final yes is asked
             self.unclear, self.part = 0, len(self.second["groups"])
             await self._say(T["voice"]["book_skip"], "no to listening: asks the final yes")
@@ -169,7 +174,15 @@ class TruckMatchBrain(FrameProcessor):
                 await self._say(T["voice"]["end_human"], "second call: not understood twice")
                 await self._hang_up(self.call_result)
             else:
-                await self._say(T["voice"]["book_tell" if intent else "open_yes_no"], "second call: answer is a question / unclear")
+                key = "book_tell" if intent else ("book_listen_again" if self.part < 0 else "open_yes_no")
+                await self._say(T["voice"][key], "second call: answer is a question / unclear")
+
+    @staticmethod
+    def _clear_no(text: str) -> bool:
+        low = (text or "").lower()
+        if any(w in low for w in ("पता नहीं", "नहीं पता", "pata nahi", "nahi pata", "मालूम नहीं", "maloom nahi")):
+            return False                                           # "I don't know" is not a no
+        return len(low.split()) <= 4
 
     AMOUNT_WORDS = ["kitna", "kitne", "kitni", "how much", "amount", "rate", "charge", "कितना", "कितने", "कितनी", "रुपये", "रुपए",
                     "पैसे", "पैसा", "चार्ज", "रेट", "रकम"]
@@ -203,7 +216,10 @@ class TruckMatchBrain(FrameProcessor):
             if v == "fits":
                 self.truck_ok, self.truck_wait, held, self.truck_held = True, False, self.truck_held, ""
                 await self._tell_material()
-                await self._on_owner(held)                    # now the yes / price he gave first is taken
+                if held.strip():
+                    await self._on_owner(held)                # now the yes / price he gave first is taken
+                else:                                         # he only told his truck: now the price question
+                    await self._say(self._line("q_rate"), "truck right: ask for his yes to the price")
             elif v == "nofit":
                 await self._truck_no_fit()
             else:
@@ -229,6 +245,14 @@ class TruckMatchBrain(FrameProcessor):
         self.truck_wait, self.truck_held = True, text
         await self._say(self._truck_question(), "truck: does he have it (size and type)")
         return True
+
+    QUESTION_WORDS = ("कितन", "कौन", "क्या", "कहाँ", "कहां", "कब", "चाहिए", "kitn", "kaun", "kya", "kahan", "kab",
+                      "chahiye", "?")
+
+    @classmethod
+    def _is_question(cls, text: str) -> bool:
+        low = (text or "").lower()
+        return any(w in low for w in cls.QUESTION_WORDS)
 
     def _truck_question(self) -> str:
         """The question the owner answers before a yes: what the load asks for (its own sizes, else the company's)."""
@@ -467,7 +491,27 @@ class TruckMatchBrain(FrameProcessor):
             await self._second_owner(text)
             return
         if self.truck_wait and intent not in ENDS_CALL and intent not in ("repeat", "stop"):
+            self.log.owner_turn(text, [{"step": "truck_answer"}], self._state())
             await self._truck_step(text, decision, {})      # "तीस टन है" is his answer, not a question about our load
+            return
+        if (not self.truck_ok and th is not None and intent not in ENDS_CALL and intent not in ("repeat", "stop")
+                and companies.sizes_in(text) and not self._is_question(text)):
+            # "पच्चीस टन बारह चक्के की गाड़ी है" before we asked: he is telling his truck, not asking about ours.
+            self.log.owner_turn(text, [{"step": "truck_told", "decision": decision}], self._state())
+            if decision in ("accept", "counter"):            # "हाँ, पच्चीस टन है": the truck is checked, then his yes
+                if await self._truck_step(text, decision, {}):
+                    return
+            else:
+                self.truck_wait = True                       # checked like his answer to the truck question
+                await self._truck_step(text, decision, {})
+                return
+        if (decision == "reject" and th is not None and th.pending is None and len(text.split()) > 8
+                and not is_walkaway(text) and intent is None):
+            # A "नहीं" inside a long, mixed reply (people talking near him) does not end the call: ask yes / no once.
+            self.log.owner_turn(text, [{"step": "long_reply_no", "why": "a no inside a long reply: asked yes / no"}],
+                                self._state())
+            self.not_understood = max(self.not_understood, 1)
+            await self._not_understood()
             return
         # Unknown words while no read-back is pending: our fallback steps. (During a read-back the Coordinator
         # has its own rule: ask "पक्का?" once more, then restate the offer.)

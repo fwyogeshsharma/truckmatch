@@ -23,6 +23,7 @@ VAD_STOP_SECS_RANGE = (0.6, 0.8)
 # (cut-offs at 0.8 s: 26% with it vs 32% without). Kept on (42 ms per check, no extra waits seen); re-test with real voices.
 SMART_TURN_ENABLED = True
 MAX_TURN_WAIT_SECS = 2.5           # never wait longer than this for the end of a turn
+MAX_TURN_HARD_SECS = 10.0          # talk all around with no 0.8 s pause (a crowd, a TV): the turn is ended here anyway
 MAX_TURN_AUDIO_SECS = 6.0          # a turn longer than this is answered at the next 0.8 s pause
 
 # "Sounds unfinished" rule (truckmatch.hindi.sounds_unfinished): if the transcript at the end of a turn stops on
@@ -43,6 +44,13 @@ READBACK_BEFORE_BOOKING = True
 # Background talk: the owner's mouth is at the phone, people around him are much quieter. A turn whose voice is this
 # many dB below the loudest owner turn so far is someone else (ignored, and it cannot interrupt the agent).
 QUIET_BELOW_OWNER_DB = 10.0
+BACKGROUND_TALK_SHARE = 0.2   # speech on the line during this share of the agent's own talking = people around him:
+                              # only then are quieter voices cut out (a quiet call keeps every word of a soft owner)
+BACKGROUND_TALK_MIN_SECS = 3.0  # judged after this much of the agent's talking
+OWNER_GUESS_SECS = 5.0         # before his first reply: the loud end of the last 5 s of speech is taken as his level
+OWNER_LEVEL_TURNS = 5          # the owner's level: the middle (median) of his last this many replies, so one loud
+                               # bystander turn cannot move it
+QUIET_RELEARN_AFTER = 3        # this many quiet turns in a row and none taken: he moved the phone, learn his level again
 QUIET_ASK_REPEAT_MAX = 2       # after an ignored quiet voice, ask the owner to repeat at most this often a call ...
 QUIET_ASK_REPEAT_GAP_SECS = 15.0   # ... and not again within this many seconds (chatter all around: just ignore it)
 MIN_SPEECH_DBFS = -50.0        # quieter than this is never the owner (a far voice or line noise)

@@ -133,3 +133,38 @@ def test_an_amount_asked_on_the_second_call_sends_the_owner_to_our_agent():
     assert all("रुपये" not in s and "सौ" not in s for s in said)
     assert said[3] != T["voice"]["book_rate_agent"]                     # a time, not an amount
     assert "दोबारा कॉल" in T["voice"]["book_tell"]
+
+
+
+def _second(lines):
+    from voice.agent.brain import TruckMatchBrain
+    from voice.agent.trace import CallTrace
+    co, tid = build_deal(LOAD, "+919811111111", stage="book")
+    b = TruckMatchBrain(co, tid, CallTrace("test", {}))
+    said, why = [], []
+
+    async def say(text, w=""):
+        said.append(text)
+        why.append(w)
+
+    async def hang(reason):
+        b.ending = True
+    b._say, b._hang_up = say, hang
+    b._drain_mine()
+
+    async def run():
+        for t in lines:
+            await b._on_owner(t)
+    asyncio.run(run())
+    return b, said, why
+
+
+def test_the_terms_are_skipped_only_on_a_short_clear_no():
+    """People talking near the owner ("... पता नहीं भाई ...") must not make the agent skip every term."""
+    from truckmatch.llm import T
+    b, said, why = _second(["हाँ सुनाइए आज बहुत गर्मी है ड्राइवर को फ़ोन करो पता नहीं कहाँ रह गया"])
+    assert said[-1] == T["voice"]["book_listen_again"] and b.part < 0 and not b.accepted
+    b, said, why = _second(["पता नहीं"])
+    assert said[-1] == T["voice"]["book_listen_again"]
+    b, said, why = _second(["नहीं, सीधे बुक करो"])                    # a clear no: straight to the final yes
+    assert said[-1] == T["voice"]["book_skip"]

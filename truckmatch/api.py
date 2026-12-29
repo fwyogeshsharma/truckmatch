@@ -1272,6 +1272,7 @@ class CallResult(BaseModel):
     booked: bool = False
     price: float | None = None
     big_truck: int = 0                                  # a flagged truck size (30 ton) the owner named on the call
+    asked: float | None = None                          # the price the owner asked, when he did not agree to ours
     noisy: bool = False                                 # background talk / noise on the call: a yes is marked "check"
     ignored_quiet_turns: int = 0                        # quieter voices (people near the owner) that were not taken
     turns: list[dict] = []                              # every line of the call: {"who": "owner" | "agent", "text", "t"}
@@ -1416,6 +1417,10 @@ def _note_result(deal, item: dict, r, stage: str) -> str:
             e["check"] = True
             words += (" ⚠ CHECK: noisy call" + (f", {r.ignored_quiet_turns} background voice(s) ignored"
                                                 if r.ignored_quiet_turns else "") + ". Confirm this yes before the terms call")
+    elif r.asked:                                        # he named his own price, above what we could give
+        e["asked"] = r.asked
+        rate = deal.load.budget_inr
+        words += f" — wants ₹{r.asked:,.0f}" + (f" (₹{r.asked - rate:,.0f} above your rate)" if rate and r.asked > rate else "")
     mark = _MARK[e["status"]]
     shown = mark if words.lower() in mark.lower() else f"{mark} — {words}"
     return f"{e.get('label', '')} · {_who(e)}: {shown}.{tail}\n{_left(deal)}".rstrip()
@@ -1464,7 +1469,17 @@ def _summary(deal, stage: str) -> str:
             + (" ⚠ check (noisy call)" if e.get("check") else "")
             for i, e in enumerate(best, 1)))
     else:
-        out.append("\nNobody said yes this time.")
+        asks = sorted((e for e in deal.calls if e.get("asked") and e.get("status") != "yes"), key=lambda e: e["asked"])[:3]
+        rate = deal.load.budget_inr
+        if asks:
+            out.append(f"\nNobody agreed at your rate" + (f" ₹{rate:,.0f}" if rate else "") + ". Closest prices they asked:\n"
+                       + "\n".join(f"{i}. {e.get('label', '')} · {_who(e)} · ₹{e['asked']:,.0f}"
+                                    + (f" (+₹{e['asked'] - rate:,.0f})" if rate and e["asked"] > rate else "")
+                                    for i, e in enumerate(asks, 1)))
+            out.append(f"\nTo take one: set a higher rate (e.g. rate {asks[0]['asked']:.0f}) and type call "
+                       f"{asks[0].get('label', '')}, or our agent calls them.")
+        else:
+            out.append("\nNobody said yes this time.")
     for k, title in (("later", "Call again later"), ("unclear", "Not clear (a person should call)"),
                      ("noanswer", "Did not pick up"), ("failed", "Call failed")):
         if groups[k]:

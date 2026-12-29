@@ -71,6 +71,19 @@ def is_walkaway(text: str) -> bool:
 MORE = ["kam hai", "badhao", "badha do", "badhaiye", "thoda aur", "aur do", "itne mein nahi", "itne me nahi",
         "itne main nahi", "zyada karo", "jyada karo", "rate kam", "kam pad",
         "कम है", "बढाओ", "बढा दो", "थोडा और", "और दो", "इतने में नहीं", "ज्यादा करो"]
+# "The price is too low" in the many ways owners say it, with no figure: checked before WAIT, because some contain a
+# question word ("इतने में कौन जाएगा") or "देखते" ("बढ़ाओ तो देखते हैं"). Never "इतने में" alone: "इतने में चलेगा" is a yes.
+LOW_PRICE = ["kaun jayega", "kaun jaega", "kaun jaayega", "kam lag", "kam lagta", "nahi padta", "nahi padega",
+             "nahi pad raha", "nahi jamega", "nahi jam raha", "parvadta nahi", "nuksan", "nuksaan", "ghata", "ghaata",
+             "bahut kam", "itna kam", "itne kam", "thoda badha", "kuch badha", "badha dijiye", "badha do", "aur kar do",
+             "aur karo", "diesel nahi niklega", "kharcha nahi niklega", "rate badha", "rate theek nahi", "rate sahi nahi",
+             "kam rate", "kam bhada", "bhada kam", "kiraya kam", "itne me nahi", "itne mein nahi", "itne main nahi",
+             "itne me to nahi", "itne mein to nahi", "itne me kaise", "itne mein kaise", "nahi chalega itne",
+             "कौन जाएगा", "कौन जायेगा", "कम लग", "कम लगता", "नहीं पडता", "नहीं पडेगा", "नहीं पड रहा", "नहीं जमेगा",
+             "नहीं जम रहा", "परवडता नहीं", "नुकसान", "घाटा", "बहुत कम", "इतना कम", "इतने कम", "थोडा बढा", "कुछ बढा",
+             "बढा दीजिए", "बढा दीजिये", "बढा दो", "और कर दो", "और करो", "डीजल नहीं निकलेगा", "खर्चा नहीं निकलेगा",
+             "रेट बढा", "रेट ठीक नहीं", "रेट सही नहीं", "कम रेट", "कम भाडा", "भाडा कम", "किराया कम", "इतने में नहीं",
+             "इतने में तो नहीं", "इतने में कैसे", "नहीं चलेगा इतने"]
 # Postponing, asking a question or just picking up the call: never a yes.
 WAIT = ["baad mein", "baad me", "baadme", "sochke", "soch ke", "soch kar", "batata", "bataunga", "dekhta",
         "dekhte", "call karo", "call karna", "phone karo", "kaun", "kahan", "kidhar", "kab", "hello", "bolo",
@@ -81,7 +94,9 @@ WAIT = ["baad mein", "baad me", "baadme", "sochke", "soch ke", "soch kar", "bata
         "हैलो", "बोलो", "बोलिए", "बोलिये", "हम्म", "रुको", "बताइए", "बताइये", "बताओ", "सुन", "सुनिए", "सुनो",
         "सेकंड", "नमस्ते", "नमस्कार", "सोचता", "सोचेंगे", "सोचना",
         # "हाँ जी मालूम है" = "yes, I know", not a yes to the price (call 20261219, 14:31)
-        "maloom", "malum", "pata hai", "मालूम", "पता है"]
+        "maloom", "malum", "pata hai", "मालूम", "पता है",
+        # "पता नहीं" = "I don't know": never a no to the price (people near the owner say it all the time)
+        "pata nahi", "pata nahin", "nahi pata", "पता नहीं", "नहीं पता"]
 # With an amount, these mean the owner is naming his own price, not accepting ours.
 ASKING = ["chahiye", "do", "dedo", "de do", "lagega", "final", "minimum", "kam se kam", "kar do", "karo",
           "se kam nahi", "se neeche nahi", "चाहिए", "दो", "दे दो", "लगेगा", "फाइनल", "कम से कम", "कर दो", "करो"]
@@ -140,6 +155,8 @@ def classify_reply(text: str) -> tuple[str, float | None]:
         return "counter", None
     if toks and all(t in LAUGH for t in toks) and len(toks) >= 2:
         return "unclear", None                          # "ha ha ha" is laughter, not "haan"
+    if _has(low, LOW_PRICE):                            # "ये कम है", "इतने में कौन जाएगा": wants more, no figure
+        return "counter", None
     if _has(low, WAIT):
         return "unclear", None
     if _has(low, MORE):
@@ -222,7 +239,8 @@ T["voice"] = dict(T["hinglish"], **{
                      "{date} को लोडिंग। भाड़ा {price}। कन्फ़र्म कीजिए।",
     "carrier_counter": "इस ट्रिप के लिए हम {price} दे सकते हैं। ये आज के मार्केट रेट के आस-पास है। कन्फ़र्म कीजिए।",
     "carrier_final": "{price} फ़ाइनल है, पार्टी ने अप्रूव किया है। पक्का करें?",
-    "carrier_readback": "एक बार कन्फ़र्म कर दीजिए। {price}, पक्का? हाँ या नहीं बोलिए।",
+    # A yes without the price ("हाँ") may be someone near the owner: the price is said back once before it counts.
+    "carrier_readback": "अच्छा, फिर {price} में पक्का?",
     # The first-call yes is noted, not booked: our agent confirms and the second call (the terms) books it.
     "carrier_confirmed": "ठीक है सर, आपकी हाँ नोट कर ली है। {origin} से {dest}, {price}, {date} को लोडिंग। "
                          "हमारा एजेंट आपको कॉल करके कन्फ़र्म करेगा। धन्यवाद।",
@@ -289,6 +307,7 @@ T["voice"] = dict(T["hinglish"], **{
     "book_open_listen": "नमस्ते जी, मैं तेज़ सेतु हूँ, आपकी ट्रक बुकिंग असिस्टेंट। {by}{origin} से {dest} का लोड फ़ाइनल बुक करना है। इसके लिए {n} शर्तें और सावधानियाँ हैं। क्या आप बुकिंग से पहले इन्हें सुनना चाहेंगे? हाँ या नहीं बोलिए।",
     "book_open_listen_one": "नमस्ते जी, मैं तेज़ सेतु हूँ, आपकी ट्रक बुकिंग असिस्टेंट। {by}{origin} से {dest} का लोड फ़ाइनल बुक करना है। इसके लिए एक शर्त है। क्या आप बुकिंग से पहले इसे सुनना चाहेंगे? हाँ या नहीं बोलिए।",
     "book_listen_q": "क्या आप बुकिंग से पहले ये शर्तें और सावधानियाँ सुनना चाहेंगे? हाँ या नहीं बोलिए।",
+    "book_listen_again": "माफ़ कीजिए, साफ़ सुनाई नहीं दिया। क्या आप बुकिंग से पहले शर्तें सुनना चाहेंगे? हाँ या नहीं बोलिए।",
     "book_skip": "ठीक है जी। बुकिंग पक्की कर दें? हाँ या नहीं बोलिए।",
     "book_ok": "ठीक है?",
     "book_final": "क्या आप ये सभी शर्तें मानते हैं? बुकिंग पक्की कर दें? हाँ या नहीं बोलिए।",

@@ -244,7 +244,12 @@ class Coordinator:
         # (the model may never book: a reply only it understood gets "₹X, पक्का?" first)
         if decision == "accept":
             price = ask if ask and ask <= th.offer else th.offer
-            self._trace("rule", name="rate_yes", why="clear yes on a call", action=f"book {price:,.0f}")
+            if not ask and not th.readbacks:                 # a bare "हाँ" may be someone near him: price said back once
+                self._trace("rule", name="rate_yes_bare", why="yes without the price on a call",
+                            action=f"ask once: {price:,.0f} में पक्का?")
+                self._confirm(deal, th, price)
+                return True
+            self._trace("rule", name="rate_yes", why="yes with the price on a call", action=f"book {price:,.0f}")
             book(price)
             return True
         if decision == "counter" and ask:
@@ -312,7 +317,7 @@ class Coordinator:
                 self._trace("rule", name="readback_yes", why=f"clear yes to read-back of {price:,.0f}", action="book")
                 self._book(deal, th, price)
                 return
-            if decision == "unclear" and th.readbacks < READBACK_TRIES:
+            if decision == "unclear" and th.readbacks < READBACK_TRIES and th.lang != "voice":
                 self._trace("rule", name="readback_unclear", why=f"unclear answer to read-back (try {th.readbacks + 1})",
                             action="read back again")
                 self._confirm(deal, th, price, again=True)   # ask once more
@@ -342,7 +347,12 @@ class Coordinator:
             # model is asked once more ("₹X, पक्का?"), because the model may never book.
             if decision == "accept" and not by_model:
                 price = ask if ask and ask <= th.offer else th.offer
-                self._trace("rule", name="voice_yes", why="clear yes on a call", action=f"book {price:,.0f}")
+                if not ask and not th.readbacks:         # a bare "हाँ" may be someone near him: price said back once
+                    self._trace("rule", name="voice_yes_bare", why="yes without the price on a call",
+                                action=f"ask once: {price:,.0f} में पक्का?")
+                    self._confirm(deal, th, price)
+                    return
+                self._trace("rule", name="voice_yes", why="yes with the price on a call", action=f"book {price:,.0f}")
                 self._book(deal, th, price)
                 return
             if decision == "counter" and ask and ask <= th.offer and not by_model:

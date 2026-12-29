@@ -58,8 +58,17 @@ def _talk(rate, *lines):
     return said, deal, deal.threads[tid]
 
 
-def test_a_yes_books_the_starting_price():
-    _, deal, _ = _talk(40000, "हाँ ठीक है")
+def test_a_bare_yes_is_asked_once_with_the_price_then_books():
+    said, deal, _ = _talk(40000, "हाँ ठीक है")                         # may be someone near him: price said back
+    assert said[0] == "अच्छा, फिर अड़तीस हज़ार रुपये में पक्का?" and deal.state != "booked"
+    _, deal, _ = _talk(40000, "हाँ ठीक है", "हाँ")
+    assert deal.state == "booked" and deal.price == 38000
+    _, deal, _ = _talk(40000, "हाँ ठीक है", "नहीं")                     # no to the read-back: not booked
+    assert deal.state != "booked"
+
+
+def test_a_yes_with_the_price_books_at_once():
+    _, deal, _ = _talk(40000, "हाँ अड़तीस हज़ार में चलेगा")
     assert deal.state == "booked" and deal.price == 38000
 
 
@@ -76,7 +85,7 @@ def test_his_price_up_to_the_rate_is_taken():
 def test_above_the_rate_he_is_told_up_to_the_rate_not_more():
     said, deal, th = _talk(40000, "पचास हज़ार लगेगा")
     assert "चालीस हज़ार" in said[0] and "इससे ऊपर नहीं" in said[0] and th.offer == 40000 and deal.state != "booked"
-    _, deal, _ = _talk(40000, "पचास हज़ार लगेगा", "ठीक है")              # then a yes: booked at the rate
+    _, deal, _ = _talk(40000, "पचास हज़ार लगेगा", "ठीक है", "हाँ")       # then a yes (and the read-back): the rate
     assert deal.state == "booked" and deal.price == 40000
 
 
@@ -117,3 +126,31 @@ def test_first_call_tells_payment_halting_and_labour_are_for_our_agent():
 
 def test_the_truck_right_line_has_no_payment():
     assert "पेमेंट" not in T["voice"]["truck_ok_tell"] and "पेमेंट" not in T["voice"]["truck_ok_tell_unknown"]
+
+
+def test_the_owner_says_yes_twice_at_most():
+    said, deal, _ = _talk(40000, "हाँ", "हाँ")                          # offer: yes; "...में पक्का?": yes -> booked
+    assert deal.state == "booked" and len(said) == 2 and said[0] == "अच्छा, फिर अड़तीस हज़ार रुपये में पक्का?"
+    said, deal, _ = _talk(40000, "हाँ", "उधर देखो कौन आया", "हाँ")      # unclear to the read-back: never asked a third time
+    assert all("पक्का?" not in s for s in said[1:]) and deal.state == "booked"
+
+
+LOW = ["ये कम है", "ये तो कम है", "इतने में तो नहीं चलेगा", "इतने में नहीं चलेगा", "itne me nahi chalega", "ye kam hai",
+       "kam hai bhai", "रेट कम है", "थोड़ा बढ़ाओ", "थोड़ा और बढ़ा दो", "इतने में नहीं होगा", "इतने में नहीं जमेगा", "नहीं जमेगा",
+       "इतने में कौन जाएगा", "बहुत कम है", "कुछ और बढ़ाओ तो देखते हैं", "नहीं पड़ता इतने में", "itne me nahi padta",
+       "kuch badhao", "रेट थोड़ा कम लग रहा है", "इतने में गाड़ी नहीं जाएगी", "ना भाई इतने में नहीं", "इसमें तो घाटा है",
+       "डीजल भी नहीं निकलेगा", "भाड़ा कम है", "bhada kam hai", "itne mein kaise hoga", "इतना कम में कौन करेगा"]
+
+
+@pytest.mark.parametrize("text", LOW)
+def test_the_price_is_too_low_is_never_a_yes_and_asks_his_price(text):
+    from truckmatch.llm import classify_reply
+    assert classify_reply(text)[0] in ("counter", "reject"), text
+    said, deal, th = _talk(40000, text)
+    assert "कितने में करेंगे" in said[0] and deal.state != "booked", (text, said)
+
+
+@pytest.mark.parametrize("text", ["चलेगा", "हाँ चलेगा", "इतने में चलेगा", "ठीक है इतने में कर देंगे", "हाँ ठीक है"])
+def test_real_yeses_are_still_yes(text):
+    from truckmatch.llm import classify_reply
+    assert classify_reply(text)[0] == "accept", text

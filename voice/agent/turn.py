@@ -52,9 +52,14 @@ class HindiTurnTaker(FrameProcessor):
         self.samples_seen = 0
         # Background talk: the owner's own voice level (the loudest turn taken so far) and what was ignored.
         self.owner_db: float | None = None
+        self.owner_levels: list[float] = []   # loudness of his last replies (owner_db is their median)
+        self.quiet_streak = 0                  # quiet turns ignored in a row
         self.ignored_quiet = 0                 # turns dropped as someone else's (much quieter) voice
         self.empty_turns = 0                   # speech the ears turned into no words
+        self.forced_turns = 0                  # turns ended at MAX_TURN_HARD_SECS with no pause (talk all around)
         self.floor = []                        # loudness (dBFS) of non-speech chunks while the agent is silent
+        self.bot_chunks = self.bot_voiced = 0  # chunks while the agent talks / of them, speech on the line
+        self.recent_power = []                 # last ~0.3 s of chunk power: the gate judges this, not one 32 ms chunk
         self.voiced = []                       # loudness of recent speech chunks: before the owner's first answer,
                                                # the loudest voice on the line is taken as his
 
@@ -70,7 +75,10 @@ class HindiTurnTaker(FrameProcessor):
         self.started_over_bot = False
         self.result = None             # (text, hold_secs, info) from the last check
         self.check_gen = 0             # bumps when the owner speaks again: older checks are stale
-        self.turn_peak_db = -120.0     # the loudest 100 ms of speech in this turn
+        self.turn_peak_db = -120.0     # the loudest chunk of speech in this turn
+        self.turn_levels = []          # the 0.3 s loudness of each speech chunk taken in this turn (see _finish)
+        self.forced = False            # no pause for MAX_TURN_HARD_SECS: checked and answered without one
+        self.told_speaking = 0.0       # seconds into the turn when the brain was last told "still speaking"
 
     # ------------------------------------------------------------------ frames
     async def process_frame(self, frame: Frame, direction: FrameDirection):
@@ -124,37 +132,69 @@ class HindiTurnTaker(FrameProcessor):
         """The owner's voice level: from his answers, else the loud end of the speech heard so far (1 s at least)."""
         if self.owner_db is not None:
             return self.owner_db
-        return float(np.percentile(self.voiced, 90)) if len(self.voiced) >= 30 else None
+        recent = self.voiced[-int(cfg.OWNER_GUESS_SECS / self.chunk_secs):]   # 5 s: his voice is the loud part of it
+        return float(np.percentile(recent, 75)) if len(recent) >= 30 else None
 
-    def _too_quiet(self, level_db: float) -> bool:
+    def _too_quiet(self, level_db: float, margin: float | None = None) -> bool:
         """Someone else's voice: far below the owner's own level, or below any voice on a phone."""
         if level_db < cfg.MIN_SPEECH_DBFS:
             return True
         ref = self._owner_ref()
-        return ref is not None and level_db < ref - cfg.QUIET_BELOW_OWNER_DB
+        return ref is not None and level_db < ref - (cfg.QUIET_BELOW_OWNER_DB if margin is None else margin)
+
+    def _quiet_turn(self):
+        self.ignored_quiet += 1
+        self.quiet_streak += 1
+        if self.quiet_streak >= cfg.QUIET_RELEARN_AFTER:  # nothing but "quiet" turns: he moved the phone away
+            logger.info(f"{self.quiet_streak} quiet turns in a row: learning the owner's level again")
+            self.owner_db, self.owner_levels, self.voiced, self.quiet_streak = None, [], [], 0
+
+    def _taken_turn(self, level: float, text: str):
+        """A turn taken as the owner's: his level is the median of his last replies (one loud turn cannot move it)."""
+        self.quiet_streak = 0
+        if text.strip():
+            self.owner_levels = (self.owner_levels + [level])[-cfg.OWNER_LEVEL_TURNS:]
+            self.owner_db = float(np.median(self.owner_levels))
+        else:
+            self.empty_turns += 1
+
+    def background_talk(self) -> bool:
+        """People talking around the owner: speech on the line during much of the agent's own talking."""
+        return (self.bot_chunks * self.chunk_secs >= cfg.BACKGROUND_TALK_MIN_SECS
+                and self.bot_voiced / self.bot_chunks > cfg.BACKGROUND_TALK_SHARE)
 
     def noisy(self) -> bool:
         """The call had background talk or noise: a yes from it is marked "check" in the chat."""
         floor = float(np.median(self.floor)) if len(self.floor) >= 20 else -120.0
-        return self.ignored_quiet > 0 or self.empty_turns > 0 or floor > cfg.NOISY_FLOOR_DBFS
+        return (self.ignored_quiet > 0 or self.empty_turns > 0 or self.forced_turns > 0 or floor > cfg.NOISY_FLOOR_DBFS
+                or self.background_talk())
 
     def noise_info(self) -> dict:
         floor = float(np.median(self.floor)) if self.floor else None
-        return {"noisy": self.noisy(), "ignored_quiet_turns": self.ignored_quiet, "empty_turns": self.empty_turns,
+        return {"noisy": self.noisy(), "ignored_quiet_turns": self.ignored_quiet, "empty_turns": self.empty_turns, "no_pause_turns": self.forced_turns,
+                "background_talk": self.background_talk(),
                 "noise_floor_dbfs": round(floor, 1) if floor is not None else None,
                 "owner_voice_dbfs": round(self.owner_db, 1) if self.owner_db is not None else None}
 
     async def _on_chunk(self, chunk: bytes, speech: bool):
         dt = self.chunk_secs
         level = self._db(chunk)
+        if self.bot_speaking:                            # the owner rarely talks over the agent; people around him do
+            self.bot_chunks += 1
+            self.bot_voiced += int(speech)
+        # Loudness over the last ~0.3 s: the gap inside "प-क्का" or a soft syllable of the owner is not cut out
+        # (one 32 ms chunk of it can be 30 dB down), while people talking near him stay below the line.
+        self.recent_power = (self.recent_power + [10 ** (level / 10)])[-max(1, int(0.3 / self.chunk_secs)):]
+        smooth = 10 * np.log10(np.mean(self.recent_power) + 1e-12)
         if speech:
-            self.voiced = (self.voiced + [level])[-1000:]
+            self.voiced = (self.voiced + [smooth])[-1000:]
             # People talking near the owner: their (much quieter) voices are not speech for turn-taking, or the
             # turn would never end while they talk and the owner's answer would wait for ever.
-            if self._too_quiet(level):
+            if self.background_talk() and self._too_quiet(smooth):
                 speech = False
         if speech:
             self.turn_peak_db = max(self.turn_peak_db, level)
+            self.turn_levels.append(smooth)
         elif not self.bot_speaking and not self.in_turn:
             self.floor = (self.floor + [level])[-2000:]
         if not self.in_turn:
@@ -173,12 +213,29 @@ class HindiTurnTaker(FrameProcessor):
         if speech:
             self.speech_run += dt
             self.speech_total += dt
+            now = len(self.turn_audio) / 2 / self.sr
+            if now - self.told_speaking >= 1.5:          # a long turn (talk all around): the brain's silence timer
+                self.told_speaking = now                 # must not fire "are you there?" while someone is speaking
+                await self.push_frame(OwnerSpeechFrame())
             if self.silence_run >= cfg.VAD_STOP_SECS:                     # owner continued after a pause
                 logger.debug(f"owner resumed after {self.silence_run:.2f}s pause")
-                self.check_gen += 1
-                self.result = None
+                if (len(self.turn_audio) / 2 / self.sr > cfg.MAX_TURN_AUDIO_SECS
+                        and self._check is not None and not self._check.done()):
+                    # A long turn (talk all around): the check already running is used, or every new pause would
+                    # start a slower check on a longer recording and the owner would never be answered.
+                    self.forced = True
+                else:
+                    self.check_gen += 1
+                    self.result = None
                 await self.push_frame(OwnerSpeechFrame())
             self.silence_run = 0.0
+            if not self.forced and len(self.turn_audio) / 2 / self.sr > cfg.MAX_TURN_HARD_SECS:
+                # People talking all around with no pause: the turn would never end and the owner never be answered.
+                self.forced = True
+                self.forced_turns += 1
+                logger.info(f"no pause for {cfg.MAX_TURN_HARD_SECS:.0f} s: turn checked without one")
+                self.check_gen += 1
+                self._check = self.create_task(self._run_check(bytes(self.turn_audio), self.check_gen))
             if (self.bot_speaking and self.barge_in and not self.interrupted
                     and self.speech_total >= cfg.MIN_INTERRUPTION_SECS and not self._too_quiet(self.turn_peak_db)):
                 self.interrupted = True
@@ -225,7 +282,7 @@ class HindiTurnTaker(FrameProcessor):
         logger.info(f"turn check: '{text}' {info}")
         if gen == self.check_gen and self.in_turn:
             self.result = (gen, text, hold, info)
-            if self.silence_run >= hold:                 # the check took longer than the hold: answer now
+            if self.silence_run >= hold or self.forced:  # the check took longer than the hold (or no pause): answer now
                 await self._finish()
 
     async def _finish(self):
@@ -234,7 +291,9 @@ class HindiTurnTaker(FrameProcessor):
         gen, text, hold, info = self.result if self.result else (0, "", 0, {})
         over_bot = self.bot_speaking and not self.interrupted
         audio = bytes(self.turn_audio)
-        level = self.turn_peak_db
+        # The loud end of the turn (90th percentile of its 0.3 s loudness): the owner is the loudest voice when he
+        # speaks. Not the median (with people talking all around, most of a turn is them) and not one 32 ms peak.
+        level = float(np.percentile(self.turn_levels, 90)) if self.turn_levels else -120.0
         info = dict(info, speech_secs=round(self.speech_total, 2), interrupted=self.interrupted,
                     wait_after_speech=round(self.silence_run, 2), voice_dbfs=round(level, 1),
                     owner_dbfs=round(self.owner_db, 1) if self.owner_db is not None else None)
@@ -243,16 +302,13 @@ class HindiTurnTaker(FrameProcessor):
             logger.info(f"ignored short speech over the agent: '{text}'")
             return
         if self._too_quiet(level):                        # someone near the owner, not the owner: not his answer
-            self.ignored_quiet += 1
+            self._quiet_turn()
             logger.info(f"ignored quiet speech ({level:.1f} dBFS, owner {self.owner_db}): '{text}'")
             if self.on_turn_stats:
                 self.on_turn_stats(text, dict(info, ignored="too quiet: background voice"), audio, self.sr)
             await self.push_frame(QuietSpeechFrame())     # the brain may ask the owner to repeat
             return
-        if text.strip():
-            self.owner_db = level if self.owner_db is None else max(self.owner_db, level)
-        else:
-            self.empty_turns += 1
+        self._taken_turn(level, text)
         if self.on_turn_stats:
             self.on_turn_stats(text, info, audio, self.sr)
         await self.push_frame(TranscriptionFrame(text=text, user_id="owner",

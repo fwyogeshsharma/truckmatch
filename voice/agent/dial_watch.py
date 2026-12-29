@@ -144,6 +144,7 @@ async def handle(a, number: str, ears: Ears, mouth: Mouth) -> dict:
     result = d.get("call_result") or d.get("thread_state") or "ended"
     return {"result": "hung up before deciding" if result == "open" else str(result),
             "booked": bool(d.get("booked")), "price": d.get("price"), "big_truck": d.get("big_truck") or 0,
+            "asked": d.get("owner_last_ask"),                    # his own price, when he named one (not agreed)
             "noisy": bool(d.get("noisy")), "ignored_quiet_turns": int(d.get("ignored_quiet_turns") or 0),
             "duration_secs": d.get("duration_secs"), "call_id": str(d.get("call_id") or ""),
             "turns": _turns(d), "trace": _trace(d)}

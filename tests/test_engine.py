@@ -702,3 +702,24 @@ def test_a_yes_on_a_noisy_call_is_marked_check(monkeypatch):
     _result(api, True, 8800, said="हाँ ठीक है")                         # a clean call: no mark
     summary = told[-1]
     assert "Best suited" in summary and summary.count("⚠ check") == 1 and "T1" in summary.split("⚠ check")[0].splitlines()[-1]
+
+
+def test_nobody_agrees_the_three_closest_asks_are_shown(monkeypatch):
+    import asyncio
+    api, say = _chat(monkeypatch)
+    told = []
+
+    async def tell(phone, text, chat="main"):
+        told.append(text)
+    monkeypatch.setattr(api, "_tell", tell)
+    say("need truck delhi to meerut 12 ton open body tomorrow paint rate 40000", "a")
+    say("call 9876543210, 9123456780, 9988776655, 9811122233", "a")
+    for ask in (45000, 42000, 50000, 41000):
+        item = asyncio.run(api.next_call())
+        asyncio.run(api.call_result(api.CallResult(number=item["number"], result="declined", asked=ask)))
+    assert any("wants ₹45,000 (₹5,000 above your rate)" in t for t in told), told
+    summary = told[-1]
+    assert "Nobody agreed at your rate ₹40,000" in summary, summary
+    lines = [l for l in summary.splitlines() if l[:2] in ("1.", "2.", "3.")]
+    assert [l.split("₹")[1].split()[0] for l in lines] == ["41,000", "42,000", "45,000"], lines   # 50,000 left out
+    assert "T4" in lines[0] and "(+₹1,000)" in lines[0] and "rate 41000" in summary
