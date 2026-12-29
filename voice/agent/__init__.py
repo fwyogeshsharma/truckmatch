@@ -1,6 +1,6 @@
 """TruckMatch voice agent: Pipecat pipeline that phones truck owners in Hindi.
 
-    owner audio -> HindiTurnTaker (Silero VAD + Smart Turn v3 + "sounds unfinished" + ears) -> TruckMatchBrain
+    owner audio -> HindiTurnTaker (Silero VAD + Smart Turn v3 + "sounds unfinished" + ears) -> the agent's brain (voice/agents/<agent>/brain.py)
                 (Coordinator) -> Mouth (TTS service) -> transport output
 """
 

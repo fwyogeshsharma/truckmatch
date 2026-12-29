@@ -1250,6 +1250,8 @@ async def next_call():
     item = call_queue.take()
     if not item:
         return {"number": None}
+    from voice.agents import get_agent
+    item["agent"] = get_agent(item.get("agent")).name   # which agent phones him: the request's, else TRUCKMATCH_AGENT, else TezzMax
     load = item.get("load") or {}
     cap = None
     if item.get("stage", "call") == "call" and load.get("origin"):
