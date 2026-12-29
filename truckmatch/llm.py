@@ -223,13 +223,18 @@ T["voice"] = dict(T["hinglish"], **{
     "carrier_counter": "इस ट्रिप के लिए हम {price} दे सकते हैं। ये आज के मार्केट रेट के आस-पास है। कन्फ़र्म कीजिए।",
     "carrier_final": "{price} फ़ाइनल है, पार्टी ने अप्रूव किया है। पक्का करें?",
     "carrier_readback": "एक बार कन्फ़र्म कर दीजिए। {price}, पक्का? हाँ या नहीं बोलिए।",
-    "carrier_confirmed": "बुकिंग पक्की हो गई। {origin} से {dest}, {price}। {date} को लोडिंग है। "
-                         "आगे की जानकारी के लिए हमारा एजेंट आपको कॉल करेगा। धन्यवाद।",
+    # The first-call yes is noted, not booked: our agent confirms and the second call (the terms) books it.
+    "carrier_confirmed": "ठीक है सर, आपकी हाँ नोट कर ली है। {origin} से {dest}, {price}, {date} को लोडिंग। "
+                         "हमारा एजेंट आपको कॉल करके कन्फ़र्म करेगा। धन्यवाद।",
     "carrier_closed": "ठीक है सर, हम आपको फिर कभी कॉल करेंगे। धन्यवाद।",
     # The price is fixed on calls: said when the owner asks for more (first time, then one last time).
     "carrier_fixed": "इस रूट का रेट {price} फ़िक्स है, इससे ज़्यादा नहीं हो पाएगा। कन्फ़र्म कीजिए।",
     "carrier_fixed_last": "जी, {price} ही फ़ाइनल रेट है। हाँ या नहीं बोलिए।",
     "carrier_ask_rate": "ठीक है। आप फिर अपना प्राइस या रेट बता दीजिए और कन्फ़र्म कीजिए।",
+    # The user gave a route rate: the call starts 5% below it. Not agreeing -> his price is asked; above the rate ->
+    # "up to the rate, not more"; still more or no -> the call closes politely.
+    "carrier_what_price": "ठीक है सर। आप कितने में करेंगे? अपना रेट बता दीजिए।",
+    "carrier_upto": "हम ज़्यादा से ज़्यादा {price} तक दे सकते हैं, इससे ऊपर नहीं। कन्फ़र्म कीजिए।",
     "carrier_lost": "माफ़ कीजिए, ये लोड अभी बुक हो गया। अगला लोड आपके रूट पर बताएंगे।",
     # Call-only lines (said by the voice agent itself, not by the Coordinator)
     "voice_didnt_catch": "माफ़ कीजिए, ठीक से सुनाई नहीं दिया। एक बार फिर बोलिए?",
@@ -261,7 +266,8 @@ T["voice"] = dict(T["hinglish"], **{
     "q_more": "जी। {truck} गाड़ी चाहिए, {weight} टन माल है। {date} को लोडिंग। भाड़ा {price}। {open_q}",
     "pay_berger": "पेमेंट अस्सी प्रतिशत लोडिंग के बाद, लोडिंग स्लिप जमा करने पर, और बीस प्रतिशत पीओडी मिलने के बाद होगा।",
     "q_payment_berger": "पेमेंट अस्सी प्रतिशत लोडिंग के बाद, लोडिंग स्लिप जमा करने पर, और बीस प्रतिशत पीओडी मिलने के बाद होगा। {open_q}",
-    "q_labour": "लोडिंग और अनलोडिंग दोनों के लिए {labour} रुपये प्रति टन तय है, जो रोलिंग रेडियस देगा। {open_q}",
+    # Company charges: the fact is told, never the amount. First call: our agent calls and tells it.
+    "q_labour": "लोडिंग और अनलोडिंग दोनों का पैसा रोलिंग रेडियस देगा। कितना मिलेगा, ये हमारा एजेंट कॉल करके बताएगा। {open_q}",
     # Raydean (docs/companies/raydean.md): only what the brief says plainly
     "q_truck_radian": "ओपन डाला गाड़ी चाहिए, हाफ या फुल बॉडी, सत्रह से चालीस फ़ुट की। {open_q}",
     "q_munshiyana": "मुंशियाना नहीं लगेगा। {open_q}",
@@ -288,13 +294,15 @@ T["voice"] = dict(T["hinglish"], **{
     "book_final_plain": "बुकिंग पक्की कर दें? हाँ या नहीं बोलिए।",
     "book_done": "धन्यवाद जी, आपकी बुकिंग पक्की हो गई। आगे की जानकारी हमारा एजेंट देगा।",
     "book_declined": "ठीक है जी, हमारा एजेंट आपसे बात करेगा। धन्यवाद।",
-    "book_tell": "ये जानकारी हमारा एजेंट कॉल करके बताएगा। हाँ या नहीं बोलिए।",
+    # Second call: the owner has talked to our agent and has his number, so he is asked to call him again.
+    "book_tell": "ये जानकारी के लिए हमारे एजेंट को दोबारा कॉल कर लीजिए। हाँ या नहीं बोलिए।",
+    "book_rate_agent": "रेट और रकम जानने के लिए हमारे एजेंट को दोबारा कॉल कर लीजिए। ठीक है?",
     "q_load_days_radian": "लोडिंग-अनलोडिंग में दो से चार दिन लग सकते हैं। {open_q}",
     # Bajrang Wire (docs/companies/bajrang-wire.md)
     "q_truck_bajrang": "ओपन बॉडी गाड़ी चाहिए, दस से चालीस टन की। {open_q}",
     "q_load_days_bajrang": "लोडिंग में एक से दो दिन और अनलोडिंग में भी एक से दो दिन लगते हैं। {open_q}",
-    "q_halting_bajrang": "{hours} घंटे के बाद हर दिन के {halting} रुपये हॉल्टिंग मिलेगा। {open_q}",
-    "q_halting": "लोडिंग-अनलोडिंग में दो से चार दिन लग सकते हैं। गाड़ी प्लांट पहुँचने के बाद पहले {hours} घंटे का कोई हॉल्टिंग नहीं है, उसके बाद हर दिन के {halting} रुपये हॉल्टिंग मिलेगा। {open_q}",
+    "q_halting_bajrang": "{hours} घंटे के बाद हॉल्टिंग मिलेगा। कितना मिलेगा, ये हमारा एजेंट कॉल करके बताएगा। {open_q}",
+    "q_halting": "लोडिंग-अनलोडिंग में दो से चार दिन लग सकते हैं। गाड़ी प्लांट पहुँचने के बाद पहले {hours} घंटे का कोई हॉल्टिंग नहीं है, उसके बाद हॉल्टिंग मिलेगा। कितना मिलेगा, ये हमारा एजेंट कॉल करके बताएगा। {open_q}",
     "q_loading_radian": "लोडिंग-अनलोडिंग का कोई चार्ज हमारी तरफ़ से नहीं दिया जाएगा, सब कुछ प्लांट ख़ुद करता है। {open_q}",
     "q_safety_radian": "सेफ़्टी शूज़ या किसी सेफ़्टी गियर की ज़रूरत नहीं है। {open_q}",
     "q_who": "जी, मैं तेज़ सेतु हूँ, आपकी ट्रक बुकिंग असिस्टेंट। {by}{origin} से {dest} का लोड है, "

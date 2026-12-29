@@ -155,7 +155,7 @@ export default function LoadForm({ companies, defaultCompany, defaultSet, compan
             </div>
 
             <div className="lf-field lf-wide">
-              <label htmlFor="lf-budget">Budget ₹ <span className="lf-opt">(optional)</span></label>
+              <label htmlFor="lf-budget">Route rate ₹ <span className="lf-opt">(told to truck owners, optional)</span></label>
               <input id="lf-budget" type="number" inputMode="numeric" min="0" step="100" value={f.budget} onChange={set("budget")} placeholder="market rate if empty" />
             </div>
             <div className="lf-field lf-wide">

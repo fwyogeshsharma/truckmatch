@@ -35,4 +35,4 @@ def test_no_closes_politely():
 def test_ok_after_hold_books_at_fixed_price():
     co, deal, th, start, said = _talk(["सत्तर हज़ार लगेगा", "ठीक है"])
     assert deal.state == "booked" and deal.price == start               # one yes after "the rate is fixed" books
-    assert "फ़िक्स" in said[0] and "एजेंट आपको कॉल करेगा" in said[1] and len(said) == 2
+    assert "फ़िक्स" in said[0] and "एजेंट आपको कॉल करके कन्फ़र्म करेगा" in said[1] and len(said) == 2

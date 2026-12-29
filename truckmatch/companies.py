@@ -65,7 +65,7 @@ RULES = {
             "If a 30 ton truck comes up in the conversation with a truck owner, update the field executive team: the "
             "load provider's chat gets a message with the owner's phone number (also logs/field_executive_alerts.jsonl).",
             "Only a truck named as 30 ton alerts the team; a 14 wheel is accepted as a normal Berger truck and does not (confirmed by Berger).",
-            "Loading and unloading: ₹200 per ton, both, paid by Rolling Radius. The agent says this when an owner asks.",
+            "Loading and unloading: ₹200 per ton, both, paid by Rolling Radius. When an owner asks, the agent says Rolling Radius pays it. No amount is said on a call: when an owner asks, the first call says our agent will call and tell it; the second call asks him to call our agent again.",
         ],
         "brief": ["truck with open body paint and putty both 25 TON IN GENERAL", "# 9TON 18TON AND 12 - 14 WHEEL",
                   "Berger truck prices in every 6 month",
@@ -73,8 +73,8 @@ RULES = {
                   "200 rs per ton loading and unloading both"],
         "to_confirm": [],
         "second_call": {
-            # Nothing about money is said while the terms are read (no payment, no amount). "ask_hi" is said only when the owner
-            # asks about the amount in that part; "pay_hi" when he asks how the payment is made.
+            # Nothing about money is said while the terms are read. An amount is never said on a call: an owner who asks is told
+            # to call our agent again ("ask_hi" is kept for the md and the agent, not spoken). "pay_hi": when he asks how the payment is made.
             "pay_hi": "पेमेंट दो हिस्सों में होगा: अस्सी प्रतिशत लोडिंग के बाद, लोडिंग स्लिप जमा करने पर, और बीस प्रतिशत पीओडी मिलने के बाद।",
             "groups": [
                 {"en": ["The driver gives the field executive the munshiyana.",
@@ -143,7 +143,7 @@ RULES = {
             "right it tells him the goods and the weight, then the price.",
             "No munshiyana. The agent says so when an owner asks.",
             "Loading and unloading can take 2 to 4 days. Halting: no charge for the first 24 hours after the vehicle reaches the "
-            "plant; after that ₹1500 per day. The agent says this when an owner asks about halting.",
+            "plant; after that ₹1500 per day. When an owner asks about halting, the agent says it is paid after 24 hours. No amount is said on a call: when an owner asks, the first call says our agent will call and tell it; the second call asks him to call our agent again.",
             "The driver goes to the entry office and makes the entry there; the timing starts from the entry.",
             "Bilty is made after that.",
             "No loading / unloading charges are given by Raydean: it is all done by the plant. The agent says so when an owner asks.",
@@ -172,7 +172,7 @@ RULES = {
             "On the first call the agent says the size the load needs and asks the owner how many ton and how many wheels his "
             "truck is; if it is right it tells him the goods and the weight, then the price.",
             "Loading takes 1 to 2 days and unloading takes 1 to 2 days. The agent says this when an owner asks how long it takes.",
-            "Halting: ₹1500 per day after 24 hours. The agent says this when an owner asks about halting.",
+            "Halting: ₹1500 per day after 24 hours. When an owner asks about halting, the agent says it is paid after 24 hours. No amount is said on a call: when an owner asks, the first call says our agent will call and tell it; the second call asks him to call our agent again.",
         ],
         "brief": ["Bajrang wires", "open body 10ton - 40 ton", "loading unloading 1-2 days", "1500 haulting"],
         "to_confirm": [],

@@ -9,7 +9,7 @@
 - Truck size is also asked for every load (form, chat, and again before a call) and must be 10 to 40 ton.
 - On the first call the agent says the size the load needs and asks the owner how many ton and how many wheels his truck is; if it is right it tells him the goods and the weight, then the price.
 - Loading takes 1 to 2 days and unloading takes 1 to 2 days. The agent says this when an owner asks how long it takes.
-- Halting: ₹1500 per day after 24 hours. The agent says this when an owner asks about halting.
+- Halting: ₹1500 per day after 24 hours. When an owner asks about halting, the agent says it is paid after 24 hours. No amount is said on a call: when an owner asks, the first call says our agent will call and tell it; the second call asks him to call our agent again.
 
 ### The brief as received (2026-12-28)
 

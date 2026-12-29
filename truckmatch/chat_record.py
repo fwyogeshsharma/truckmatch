@@ -76,7 +76,7 @@ def save(phone: str, chat: str, title: str, draft: dict | None, pending: dict | 
            "draft": {**draft, "at": draft["at"].isoformat()} if draft else None,
            "pending": pending,
            "loads": [{"load": d.load.to_dict(), "lang": d.lang, "state": d.state, "price": d.price,
-                      "booked_truck": d.booked_truck} for d in deals[-KEEP_LOADS:]]}
+                      "booked_truck": d.booked_truck, "calls": d.calls} for d in deals[-KEEP_LOADS:]]}
     try:
         f.parent.mkdir(parents=True, exist_ok=True)
         tmp = f.with_suffix(".tmp")

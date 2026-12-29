@@ -57,6 +57,76 @@ def call_numbers(text: str) -> tuple[list[str], list[str]]:
     return good, bad
 
 
+
+# ------------------------------------------------------------------ every way of asking, in one place
+# A message is a call command only when every word in it is one of these (plus phone numbers and T1, T2 labels),
+# so "call me tomorrow about the price" stays a chat message.
+_NUMBER = re.compile(r"(?<!\d)(?:\+?91[\s-]?|0)?[6-9](?:[\s-]?\d){9}(?!\d)")
+_DIGITS = re.compile(r"\d[\d\s-]*\d|\d")
+_LABEL = re.compile(r"\bt\s?(\d{1,3})\b", re.I)
+_QUESTION = re.compile(r"\?|\b(kya|kab|kaun|kitne|kitna|kitni|how|what|when|why|who|hua|hui|hue)\b", re.I)
+_BOOK_W = {"book", "booked", "confirm", "confirmed", "second", "2nd", "terms", "term"}
+_AGAIN_W = {"again", "retry", "recall", "back", "dobara", "dubara", "phir", "fir", "wapas", "later"}
+_CALL_W = {"call", "calls", "calling", "phone", "dial", "ring"}
+_BEST_W = {"best", "top", "yes", "agreed", "haan"}
+_STOP_W = {"stop", "cancel", "band", "ruko", "ruk", "jao"}
+_FILLER = {"all", "everyone", "everybody", "them", "they", "him", "above", "list", "the", "of", "sab", "sabko", "sabhi",
+           "ko", "karo", "kar", "do", "kardo", "kijiye", "karna", "karwao", "karao", "lagao", "please", "pls", "plz",
+           "start", "owner", "owners", "truck", "trucks", "number", "numbers", "no", "nos", "these", "this", "those",
+           "ye", "yeh", "ve", "ye", "in", "inko", "unko", "inhe", "unhe", "to", "for", "and", "aur", "or", "se", "ones",
+           "one", "said", "are", "is", "has", "have", "been", "now", "abhi", "ke", "liye", "wale", "waale", "jo", "make",
+           "send", "a", "an", "it", "on", "with", "next", "ka", "ki", "par", "pe", "hai", "hain", "done", "pakka",
+           "pakke", "ok", "okay", "final", "round", "only", "sirf", "bhi", "time", "&", "/", "+"}
+
+
+def numbers_in(text: str) -> tuple[list[str], list[str]]:
+    """Complete mobile numbers in the text, in order, each once; and digit groups that are not one (a typo)."""
+    good = []
+    for m in _NUMBER.finditer(text):
+        n = _mobile(m.group(0))
+        if n and n not in good:
+            good.append(n)
+    rest = _LABEL.sub(" ", _NUMBER.sub(" ", text))
+    bad = [d.strip() for d in _DIGITS.findall(rest) if len(re.sub(r"\D", "", d)) >= 3]
+    return good, bad
+
+
+def parse(text: str) -> dict | None:
+    """What a chat message asks the voice laptop to do, or None (not a call command).
+    {"stage": "call" | "book", "mode": "list" | "one" | "again" | "best" | "stop", "numbers": [...], "labels": ["T1"], "bad": [...]}
+      call / call all / call above / sabko call karo   -> call, list   (the truck list sent in the chat)
+      call 98..., 91...  /  call T2                    -> call, one
+      call again / call T2 again / retry               -> call, again  (no numbers: the later / not clear / not picked ones)
+      book all / make second call / confirmed / call best -> book, best (the owners who said yes)
+      confirmed 98...  /  T1, T3 booked  /  second call to 98...  -> book, one
+      call stop / stop calls / cancel calls            -> stop"""
+    t = " ".join((text or "").split())
+    if not t or len(t) > 200 or _QUESTION.search(_NUMBER.sub(" ", t)):
+        return None
+    numbers, bad = numbers_in(t)
+    labels = [f"T{int(x)}" for x in _LABEL.findall(_NUMBER.sub(" ", t))]
+    words = re.findall(r"[a-z0-9&/+]+", _LABEL.sub(" ", _NUMBER.sub(" ", t)).lower().replace("-", " "))
+    words = [w for w in words if not w.isdigit()]
+    vocab = _BOOK_W | _AGAIN_W | _CALL_W | _BEST_W | _STOP_W | _FILLER
+    if not words or any(w not in vocab for w in words):
+        return None
+    ws = set(words)
+    if ws & _STOP_W and ws & _CALL_W and not (numbers or labels or bad):
+        return {"stage": "call", "mode": "stop", "numbers": [], "labels": [], "bad": []}
+    if ws & _STOP_W:
+        return None
+    refs = bool(numbers or labels or bad)
+    if ws & _BOOK_W:
+        return {"stage": "book", "mode": "one" if refs else "best", "numbers": numbers, "labels": labels, "bad": bad}
+    if not ws & (_CALL_W | _AGAIN_W):
+        return None
+    if ws & _AGAIN_W:
+        return {"stage": "call", "mode": "again", "numbers": numbers, "labels": labels, "bad": bad}
+    if ws & _BEST_W and not refs:                       # "call the best ones": they said yes, the next call is the terms
+        return {"stage": "book", "mode": "best", "numbers": [], "labels": [], "bad": []}
+    return {"stage": "call", "mode": "one" if refs else "list", "numbers": numbers, "labels": labels, "bad": bad}
+
+
 def book_command_of(text: str) -> str | None:
     """'one' or 'all' for the second (booking) call: "book 9876543210", "book all". None for anything else."""
     if not _BOOK.match(text):

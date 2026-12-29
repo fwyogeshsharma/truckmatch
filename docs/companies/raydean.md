@@ -8,7 +8,7 @@
 - Truck size is also asked for every load (form, chat, and again before a call) and must be 17 to 40 feet. It is the length of the truck body: the load provider picks it in the form's Body length (feet) box or tells it in the chat.
 - On the first call the agent says the size the load needs and asks the owner how many feet his truck is; if it is right it tells him the goods and the weight, then the price.
 - No munshiyana. The agent says so when an owner asks.
-- Loading and unloading can take 2 to 4 days. Halting: no charge for the first 24 hours after the vehicle reaches the plant; after that ₹1500 per day. The agent says this when an owner asks about halting.
+- Loading and unloading can take 2 to 4 days. Halting: no charge for the first 24 hours after the vehicle reaches the plant; after that ₹1500 per day. When an owner asks about halting, the agent says it is paid after 24 hours. No amount is said on a call: when an owner asks, the first call says our agent will call and tell it; the second call asks him to call our agent again.
 - The driver goes to the entry office and makes the entry there; the timing starts from the entry.
 - Bilty is made after that.
 - No loading / unloading charges are given by Raydean: it is all done by the plant. The agent says so when an owner asks.

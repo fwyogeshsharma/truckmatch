@@ -84,7 +84,8 @@ def test_the_bajrang_lines_fill_and_say_only_what_the_brief_says():
     assert "दस से चालीस टन" in T["voice"]["q_truck_bajrang"]
     assert "एक से दो दिन" in T["voice"]["q_load_days_bajrang"]
     halt = T["voice"]["q_halting_bajrang"].format(open_q="", **n)
-    assert "चौबीस घंटे के बाद हर दिन के एक हज़ार पाँच सौ रुपये हॉल्टिंग" in halt
+    assert "चौबीस घंटे के बाद हॉल्टिंग मिलेगा" in halt and "हमारा एजेंट कॉल करके बताएगा" in halt
+    assert "रुपये" not in halt and "पाँच सौ" not in halt                  # no amount is said on a call
 
 
 def test_the_spoken_lines_exist_and_fill():
@@ -92,7 +93,9 @@ def test_the_spoken_lines_exist_and_fill():
     n = companies.spoken_numbers("Raydean")
     assert "{open_q}" in T["voice"]["q_halting"]
     line = T["voice"]["q_halting"].format(open_q="", **n)
-    assert "पहले चौबीस घंटे का कोई हॉल्टिंग नहीं" in line and "हर दिन के एक हज़ार पाँच सौ रुपये हॉल्टिंग" in line and "दो से चार दिन" in line
+    assert "पहले चौबीस घंटे का कोई हॉल्टिंग नहीं" in line and "दो से चार दिन" in line
+    assert "रुपये" not in line and "हमारा एजेंट कॉल करके बताएगा" in line   # no amount is said on a call
+    assert "रुपये" not in T["voice"]["q_labour"].format(open_q="", labour="दो सौ")
     assert "सब कुछ प्लांट ख़ुद करता है" in T["voice"]["q_loading_radian"] and "ज़रूरत नहीं" in T["voice"]["q_safety_radian"]
     assert T["voice"]["q_munshiyana"].startswith("मुंशियाना नहीं लगेगा")
     assert "सत्रह से चालीस" in T["voice"]["q_truck_radian"]

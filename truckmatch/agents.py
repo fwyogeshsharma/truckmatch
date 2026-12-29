@@ -29,6 +29,15 @@ READBACK_TRIES = 2         # "₹X pakka?" is repeated at most this many times o
 # Phone calls: one fixed price per load. The agent does not raise it when the owner asks for more (decided
 # 19 Dec 2026, after call 20261219-ae57d9 where it went 65,600 -> 67,100 -> 73,900). Chat still negotiates.
 FIXED_PRICE_VOICE = True
+RATE_START_OFF = 0.05      # the call starts this much below the user's route rate, rounded to the nearest ₹10
+
+
+def opening_from_rate(rate: float) -> int:
+    """The first price said on the call for a user's route rate: 5% less, to the nearest ₹10 (half up).
+    40,580 -> 38,551 -> 38,550;  40,585 -> 38,555.75 -> 38,560."""
+    return int(rate * (1 - RATE_START_OFF) / 10 + 0.5) * 10
+
+
 FIXED_PRICE_HOLDS = 2      # "the rate is fixed" is said at most this many times, then the call closes politely
 
 
@@ -71,6 +80,7 @@ class Deal:
     booked_truck: str | None = None
     price: float | None = None
     log: list[dict] = field(default_factory=list)
+    calls: list[dict] = field(default_factory=list)    # every owner called for it: {label T1.., number, name, truck_no, status, result, said, price, at, terms}
 
 
 class Coordinator:
@@ -135,10 +145,10 @@ class Coordinator:
         self._trace("price_band", load=load.load_id, low=low, fair=fair, high=high, km=km,
                     source="ML price model" if getattr(self.matcher.price, "models", None) is not None
                     else "price formula (no trained model loaded)")
-        # Ceiling: the shipper's own budget if given, else the top of the market band.
-        deal.ceiling = min(load.budget_inr, high) if load.budget_inr and load.budget_inr >= low else high
+        # Ceiling: the route price the user gave (told to owners as it is, never more), else the top of the market band.
+        deal.ceiling = load.budget_inr if load.budget_inr else high
         self._trace("ceiling", ceiling=deal.ceiling, budget=load.budget_inr,
-                    why="shipper budget" if load.budget_inr and load.budget_inr >= low else "top of market band")
+                    why="the user's route price" if load.budget_inr else "top of market band")
         if not deal.candidates:
             deal.state = "no_trucks"
             msg = self._say("shipper_no_trucks", deal.lang)
@@ -154,8 +164,8 @@ class Coordinator:
             date=load.pickup_date.strftime("%d %b"), low=low, high=high, fair=fair,
             fee_pct=PLATFORM_FEE_PCT, n=len(deal.candidates), ceiling=deal.ceiling), deal)
         if load.budget_inr and load.budget_inr < low:
-            deal.log.append({"dir": "note", "text": f"Budget ₹{load.budget_inr:,.0f} below market low ₹{low:,.0f}; "
-                                                   "quoted market band instead."})
+            deal.log.append({"dir": "note", "text": f"Route price ₹{load.budget_inr:,.0f} is below the market low "
+                                                   f"₹{low:,.0f}; owners may say no."})
         return deal
 
     def shipper_reply(self, load_id: str, text: str):
@@ -197,9 +207,14 @@ class Coordinator:
             lang = ("voice" if truck.phone in self.voice_phones
                     else detect_language(truck.notes) if truck.notes else "hinglish")
             th = Thread(match=m, truck=truck, lang=lang)
-            # Opening offer: lower part of the band, never above the shipper's ceiling.
-            th.offer = round(min(m.price_low_inr + 0.25 * (m.fair_price_inr - m.price_low_inr), deal.ceiling), -2)
-            self._trace("opening_offer", truck=truck.truck_id, offer=th.offer, rule="low + 25% of (fair - low), max ceiling",
+            # Opening offer: the user's own route price if he gave one (the ceiling may be lower: an owner's last agreed
+            # price on this route), else the lower part of the market band. Never above the ceiling.
+            given = deal.load.budget_inr
+            th.offer = (min(opening_from_rate(given), round(deal.ceiling)) if given else
+                        round(min(m.price_low_inr + 0.25 * (m.fair_price_inr - m.price_low_inr), deal.ceiling), -2))
+            self._trace("opening_offer", truck=truck.truck_id, offer=th.offer,
+                        rule="the user's route rate less 5%, to the nearest ₹10" if given
+                        else "low + 25% of (fair - low), max ceiling",
                         accept_probability=round(m.accept_probability, 3),
                         accept_source="ML acceptance model" if getattr(self.matcher.accept, "model", None) is not None
                         else "acceptance formula (no trained model loaded)",
@@ -216,6 +231,52 @@ class Coordinator:
             opened += 1
         if opened == 0 and not any(t.state == "open" for t in deal.threads.values()):
             self._exhausted(deal)
+
+    def _voice_with_rate(self, deal: Deal, th: Thread, truck_id: str, text: str, decision: str, ask,
+                         by_model: bool = False) -> bool:
+        """A call for a load with the user's own route rate (deal.ceiling). True if this reply was handled.
+        Started 5% below the rate. A yes books our price; his own price up to the rate books at his price; no / more
+        without a figure: his price is asked once; a price above the rate: "up to the rate, not more" once; after that
+        another no or a higher price closes politely. Never above the rate."""
+        cap = deal.ceiling
+        told_max = th.offer >= cap
+        book = (lambda price: self._confirm(deal, th, price)) if by_model else (lambda price: self._book(deal, th, price))
+        # (the model may never book: a reply only it understood gets "₹X, पक्का?" first)
+        if decision == "accept":
+            price = ask if ask and ask <= th.offer else th.offer
+            self._trace("rule", name="rate_yes", why="clear yes on a call", action=f"book {price:,.0f}")
+            book(price)
+            return True
+        if decision == "counter" and ask:
+            th.last_ask, th.round = ask, th.round + 1
+            if ask <= cap:                                   # his price is within the user's rate: take it
+                self._trace("rule", name="rate_his_price", why=f"owner asks {ask:,.0f} <= rate {cap:,.0f}",
+                            action=f"book {ask:,.0f}")
+                book(ask)
+                return True
+            if not told_max:                                 # above the rate: tell the most we can give, once
+                th.offer = cap
+                self._trace("rule", name="rate_upto", why=f"owner asks {ask:,.0f} > rate {cap:,.0f}",
+                            action=f"offer the rate {cap:,.0f}, not more")
+                self._send(th.truck.phone, "carrier", truck_id, self._say("carrier_upto", th.lang, price=cap), deal)
+                return True
+            self._trace("rule", name="rate_over", why=f"still asks {ask:,.0f} > rate {cap:,.0f}", action="close politely")
+            th.walked = True
+            self._close(deal, th, "rejected")
+            return True
+        if decision in ("reject", "counter"):                # no / wants more, no figure
+            if not th.asked_rate and not told_max and not is_walkaway(text):
+                th.asked_rate = True
+                self._trace("rule", name="rate_ask_his", why=f"owner not agreeing ({decision}, no figure)",
+                            action="ask what it will take")
+                self._send(th.truck.phone, "carrier", truck_id, self._say("carrier_what_price", th.lang), deal)
+                return True
+            self._trace("rule", name="rate_no", why="no again / walk-away / no after the most we can give",
+                        action="close politely")
+            th.walked = True
+            self._close(deal, th, "rejected")
+            return True
+        return False                                         # unclear: the usual handling (ask again, etc.)
 
     def carrier_reply(self, truck_id: str, text: str, reading: dict | None = None):
         """reading: the model's reading of an unclear reply, when the caller already has it (phone calls ask the
@@ -272,6 +333,9 @@ class Coordinator:
             self._trace("guard", name="accept_above_offer", why=f"'yes' with {ask:,.0f} > our offer {th.offer:,.0f}",
                         effect="treated as counter")
             decision = "counter"                        # "50 chalega" against our 45: he is asking 50, not agreeing to 45
+        if FIXED_PRICE_VOICE and th.lang == "voice" and deal.load.budget_inr:
+            if self._voice_with_rate(deal, th, truck_id, text, decision, ask, by_model):
+                return
         if FIXED_PRICE_VOICE and th.lang == "voice":
             # One question on a call: the offer ends "कन्फ़र्म कीजिए". A yes the rules heard books at once, and so does
             # the owner's own lower figure; our agent calls him back for the details. Only a yes guessed by the

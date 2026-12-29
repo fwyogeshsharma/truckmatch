@@ -165,15 +165,18 @@ class TruckMatchBrain(FrameProcessor):
         low = (text or "").lower()
         if self.part < 0 or self.part >= len(self.second["groups"]):
             return False
+        if any(w in low for w in companies.DURATION_WORDS + ["घंटे", "ghante", "kab", "कब"]) and not any(
+                w in low for w in self.PAY_WORDS):
+            return False                                           # "कितने दिन लगेंगे": a time, not an amount
         return (any(w in low for w in self.PAY_WORDS) and bool(self.second.get("payment"))) or \
-               (any(w in low for w in self.AMOUNT_WORDS) and bool(self.second["asks"][self.part]))
+               any(w in low for w in self.AMOUNT_WORDS)
 
     def _ask_line(self, text: str) -> str:
-        """The amount of the open part, or how the payment is made, then the same question again."""
+        """How the payment is made, or (any amount: a rate is never said on a call) call our agent again; then the open question."""
         low = (text or "").lower()
-        ans = (self.second["payment"] if any(w in low for w in self.PAY_WORDS) and self.second.get("payment")
-               else self.second["asks"][self.part])
-        return f"{ans} {T['voice']['book_ok']}"
+        if any(w in low for w in self.PAY_WORDS) and self.second.get("payment"):
+            return f"{self.second['payment']} {T['voice']['book_ok']}"
+        return T["voice"]["book_rate_agent"]
 
     async def _truck_step(self, text: str, decision: str, reading: dict) -> bool:
         """True if this reply was used up by the truck question (nothing goes to the Coordinator yet)."""
@@ -228,9 +231,7 @@ class TruckMatchBrain(FrameProcessor):
         L = self._thread()[0].load
         known = len((L.material or "").strip()) > 1 and L.material.strip().lower() not in ("general", "none", "na", "n/a")
         line = self._line("truck_ok_tell" if known else "truck_ok_tell_unknown")
-        if companies.voice_key(L.company, "payment", ""):          # e.g. Berger: how the payment is made, said on the first call
-            line += " " + T["voice"]["pay_berger"]
-        await self._say(line, "truck right: tell the material, weight and how the payment is made")
+        await self._say(line, "truck right: tell the material and weight (payment and terms: the second call)")
 
     async def _truck_no_fit(self):
         self.call_result = "truck does not match"
@@ -353,6 +354,9 @@ class TruckMatchBrain(FrameProcessor):
         if intent in ("truck", "truck_size") and companies.requested_size(L):      # the load's own size, then the company's
             await self._say(self._line("q_truck_req", size=companies.requested_size(L)), f"owner asked: {intent} (the load's size)")
             return
+        if intent in ("payment", "other_detail"):          # the first call: the route, the load and the rate only. Payment,
+            await self._say(self._line("q_agent_will_tell"), f"owner asked: {intent} (our agent tells it)")   # halting, labour ...
+            return                                         # are the second call's / our agent's
         key = companies.voice_key(L.company, intent, self._last_text)     # the company's own answer (docs/companies/)
         if key:
             await self._say(self._line(key, **companies.spoken_numbers(L.company)), f"owner asked: {intent} ({L.company})")

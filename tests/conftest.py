@@ -11,3 +11,10 @@ def company_files_in_a_temp_folder(tmp_path, monkeypatch):
     from truckmatch import companies
     monkeypatch.setattr(companies, "DOCS", tmp_path / "companies")
     monkeypatch.setattr(companies, "ALERTS", tmp_path / "field_executive_alerts.jsonl")
+
+
+@pytest.fixture(autouse=True)
+def _chat_files_in_tmp(tmp_path, monkeypatch):
+    """Chat lines and state go to a temp folder in tests, never to logs/chats."""
+    from truckmatch import chat_record
+    monkeypatch.setattr(chat_record, "DIR", tmp_path / "chats")

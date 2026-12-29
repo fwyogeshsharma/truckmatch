@@ -34,7 +34,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from .agents import Coordinator, Message
+from .agents import Coordinator, Message, opening_from_rate
 from .cli import _load_models
 from .ingest import _new_id, ingest, parse_message, parse_phone, parse_feedback
 from .llm import detect_language
@@ -45,9 +45,9 @@ from .users import (register as reg_user, authenticate, trial_status, company_ch
 from . import companies
 from .rewrite import LOADISH, cities_in, reparse
 from . import chat_record
-from .ingest import DATE_WORD, TYPE_GIVEN, WEIGHT, parse_weight, find_material, missing_for_load, normalise_truck_type, parse_date
+from .ingest import DATE_WORD, TYPE_GIVEN, WEIGHT, find_money, parse_weight, find_material, missing_for_load, normalise_truck_type, parse_date
 from .chat_answer import answer as chat_answer, is_question
-from .calls import CallQueue, book_command_of, call_numbers, command_of, listed_trucks
+from .calls import CallQueue, book_command_of, call_numbers, command_of, listed_trucks, parse as parse_call
 from . import db
 from .schemas import TRUCK_TYPES, Load
 from .ws import ConnectionManager
@@ -350,6 +350,9 @@ def _details_in(text: str, sender: str = "") -> dict:
     goods = find_material(text)
     if goods != "general":
         out["material"] = goods
+    price = find_money(text)                                  # "rate 42000 kar do": the price told to truck owners
+    if price:
+        out["budget_inr"] = price
     if CHANGE.search(text) and cities_in(text) and re.search(r"\b[a-z]{3,}\s+(?:to|se)\s+[a-z]{3,}", low):
         low_text = WEIGHT.sub(" ", low)                       # "change route to delhi to agra": from the 1st city on
         first = next((m.start() for m in re.finditer(r"[a-z]+", low_text) if cities_in(m.group(0))), 0)
@@ -361,6 +364,7 @@ def _details_in(text: str, sender: str = "") -> dict:
 
 SAID_AS = {"weight_tonnes": lambda L: f"{L.weight_tonnes:g} t", "truck_type": lambda L: L.truck_type.replace("_", " "),
            "pickup_date": lambda L: L.pickup_date.strftime("%d %b"), "material": lambda L: L.material,
+           "budget_inr": lambda L: f"rate ₹{L.budget_inr:,.0f} (told to truck owners)",
            "origin": _route_of}
 
 
@@ -966,6 +970,7 @@ def restore() -> int:
             del co.outbox[before:]
             if item.get("state") in ("booked", "cancelled"):
                 deal.state, deal.price, deal.booked_truck = item["state"], item.get("price"), item.get("booked_truck")
+            deal.calls = item.get("calls") or []
             _link(ck, deal)
             n += 1
         if rec.get("draft"):
@@ -1041,8 +1046,9 @@ async def _handle_repeat_ws(phone: str, load_id: str, chat: str):
 
 async def _handle_ws(phone: str, chat: str, text: str, name: str = ""):
     ck = _ck(phone, chat)
-    if command_of(text) or book_command_of(text):   # app chat only, never from WhatsApp or /message
-        return await _request_call(ck, text, command_of(text) or book_command_of(text))
+    command = parse_call(text)                      # app chat only, never from WhatsApp or /message
+    if command:
+        return await _request_call(ck, text, command)
     # Check for feedback first
     fb_result = _handle_feedback(phone, text)
     if fb_result is not None:
@@ -1111,11 +1117,13 @@ async def _tell(phone: str, text: str, chat: str = "main"):
                                   "at": datetime.now().isoformat()})
 
 
-async def _request_call(ck: str, text: str, command: str) -> dict:
+async def _request_call(ck: str, text: str, command=None) -> dict:
     phone, chat = _split(ck)
-    stage = "book" if book_command_of(text) else "call"       # "book ..." is the second call: terms, then a final yes
+    if not isinstance(command, dict):                   # held before a restart, or the old one-word form
+        command = parse_call(text) or {"stage": "call", "mode": "list", "numbers": [], "labels": [], "bad": []}
+    stage = command["stage"]                            # "book" is the second call: terms, then a final yes
     done = {"understood": True, "sent": []}
-    if command == "stop":
+    if command["mode"] == "stop":
         await _tell(phone, f"Stopped: {call_queue.clear()} calls not made. A call already on goes on.", chat)
         return done
     p = _pending.get(ck)
@@ -1145,39 +1153,79 @@ async def _request_call(ck: str, text: str, command: str) -> dict:
             p["held"].append((text, command))
             await _tell(phone, "Before calling:\n\n" + p["size_ask"], chat)
             return done
-    load = mine[-1].load.to_dict() if mine else None
-    if command == "one":
-        numbers, bad = call_numbers(text)
-        if bad:
-            await _tell(phone, "Not a complete mobile number, skipped: " + ", ".join(bad), chat)
-        if not numbers:
+    deal = mine[-1] if mine else None
+    load = deal.load.to_dict() if deal else None
+    if deal and deal.state == "booked":
+        await _tell(phone, f"{_route_of(deal.load)} is already booked with {_who(_entry(deal, deal.booked_truck))}. "
+                           "Tap + New chat for another load.", chat)
+        return done
+    if command["bad"]:
+        await _tell(phone, "Not a complete mobile number, skipped: " + ", ".join(command["bad"]), chat)
+    listed = {t["number"]: t for d in mine for e in d.log if e.get("role") == "shipper" and e.get("dir") == "out"
+              for t in listed_trucks(e["text"])}               # names from the truck lists sent in this chat
+    unknown = [x for x in command["labels"] if not (deal and _by_label(deal, x))]
+    if unknown:
+        await _tell(phone, "No call has that label in this chat, skipped: " + ", ".join(unknown), chat)
+    picked = list(command["numbers"]) + [_by_label(deal, x)["number"] for x in command["labels"] if deal and _by_label(deal, x)]
+    picked = list(dict.fromkeys(picked))
+    mode = command["mode"]
+    if mode == "one" or (mode == "again" and picked):
+        if not picked:
             await _tell(phone, "That is not a complete mobile number, so no call was requested. "
-                               "Example: call 9876543210  or  call 9876543210, 9123456780", chat)
+                               "Example: call 9876543210  or  call 9876543210, 9123456780  or  call T2", chat)
             return done
-        trucks = [{"number": n, "name": "", "truck_no": ""} for n in numbers]
-    else:
+        numbers = picked
+    elif mode == "again":                               # nobody named: the owners to try once more
+        numbers = [e["number"] for e in (deal.calls if deal else []) if e.get("status") in RETRY]
+        if not numbers:
+            await _tell(phone, "Nobody is waiting for another call on this load (no one asked to call later, "
+                               "missed the call or was not clear).", chat)
+            return done
+    elif mode == "best":                                # the second call: the owners who said yes, best first
+        numbers = [e["number"] for e in _best(deal) if e.get("terms") != "accepted"] if deal else []
+        if not numbers:
+            await _tell(phone, "No truck owner has said yes on a call for this load yet, so there is nobody for the "
+                               "terms call. Type call all first.", chat)
+            return done
+    else:                                               # the truck list sent in this chat
         trucks, load = [], None
-        for d in reversed(mine):                    # the newest truck list sent in this chat, and its load
+        for d in reversed(mine):
             for e in reversed(d.log):
                 if e.get("role") == "shipper" and e.get("dir") == "out" and not trucks:
-                    trucks, load = listed_trucks(e["text"]), d.load.to_dict()
+                    trucks, load, deal = listed_trucks(e["text"]), d.load.to_dict(), d
         if not trucks:
             await _tell(phone, "I have not sent a list of trucks with phone numbers in this chat yet, so there is "
                                "nobody to call.", chat)
             return done
+        answered = {e["number"] for e in deal.calls if e.get("status") in ("yes", "no")}
+        numbers = [t["number"] for t in trucks if t["number"] not in answered]
+        if not numbers:
+            await _tell(phone, "Every owner in the list has already answered (yes or no). Type call again for the "
+                               "ones to try once more.", chat)
+            return done
     load = companies.apply_defaults(load) if load else load      # e.g. Berger: paint and putty when no goods were given
-    waiting = call_queue.put([{**t, "load": load, "stage": stage} for t in trucks], requester=ck)
-    what = (f"{load['origin'].title()} → {load['destination'].title()}, {load['weight_tonnes']} t" if load
+    items = []
+    for n in numbers:
+        t = {**listed.get(n, {}), **({k: v for k, v in _entry(deal, n).items() if k in ("name", "truck_no") and v} if deal else {})}
+        e = _track(deal, n, t.get("name", ""), t.get("truck_no", ""), stage) if deal else {"number": n}
+        items.append({"number": n, "name": t.get("name", ""), "truck_no": t.get("truck_no", ""), "load": load,
+                      "stage": stage, "label": e.get("label", "")})
+    waiting = call_queue.put(items, requester=ck)
+    if deal:
+        _save(ck)
+    what = (f"{load['origin'].title()} → {load['destination'].title()}, {load['weight_tonnes']:g} t" if load
             else "the demo Pune → Chennai load (you have not posted a load)")
+    who = "\n".join(f"{i['label'] + ' · ' if i['label'] else ''}{_who(i)}" for i in items)
     if stage == "book":
         company = (load or {}).get("company", "")
         reads = (f"The agent reads the {company} terms, then asks for a final yes." if companies.second_call_groups(company)
                  else "No terms are recorded for this company, so the agent only asks for a final yes.")
-        await _tell(phone, f"{len(trucks)} booking call(s) saved for {what}: " + ", ".join(t["number"] for t in trucks)
-                    + f". {reads} {waiting} waiting, called one by one. Type call stop to cancel.", chat)
+        await _tell(phone, f"Terms call (second call) for {what}, {len(items)} owner(s):\n{who}\n\n{reads} "
+                           f"The first to accept books the load. {waiting} waiting, called one by one. Type call stop to cancel.", chat)
         return done
-    await _tell(phone, f"{len(trucks)} call(s) saved for {what}: " + ", ".join(t["number"] for t in trucks)
-                + f". {waiting} waiting, called one by one. Type call stop to cancel.", chat)
+    await _tell(phone, f"Calling for {what}, {len(items)} owner(s):\n{who}\n\n{_rate_note(deal)}"
+                       f"I'll tell you after each call what the owner said, and the best ones when all are done. "
+                       f"{waiting} waiting, called one by one. Type call stop to cancel.", chat)
     return done
 
 
@@ -1226,15 +1274,23 @@ async def call_result(r: CallResult):
     item = dict(call_queue._out or {})
     db.call_finished(item.get("db_id"), r.number, r.result, r.booked, r.price, r.big_truck, r.duration_secs, r.call_id,
                      r.turns, item.get("load"), r.trace or None)
-    dropped = call_queue.finished(r.booked)
-    if r.booked and r.price is None:                    # the second call: no price is said; the terms were accepted
-        text = f"{r.number} accepted the terms: booking confirmed. {dropped} remaining call(s) cancelled."
+    phone, chat = _split(call_queue.requester)
+    stage = item.get("stage", "call")
+    deal = co.deals.get((item.get("load") or {}).get("load_id") or "")
+    call_queue.finished(False)                          # the next number may go; who else is still called is decided below
+    if deal:                                            # what this owner said, then (all done) the best ones
+        text = _note_result(deal, item, r, stage)
+    elif r.booked and r.price is None:                  # no load on record (the demo load): only told
+        text = f"{r.number} accepted the terms: booking confirmed. {len(call_queue)} call(s) left."
     elif r.booked:
-        text = f"{r.number} accepted at ₹{r.price or 0:,.0f}. {dropped} remaining call(s) cancelled."
+        text = f"{r.number} accepted at ₹{r.price:,.0f}. {len(call_queue)} call(s) left."
     else:
         text = f"{r.number}: {r.result}. {len(call_queue)} call(s) left."
-    phone, chat = _split(call_queue.requester)
     await _tell(phone, text, chat)
+    if deal and _round_over(deal):
+        await _tell(phone, _summary(deal, stage), chat)
+    if deal and deal.load.load_id in _load_chat:
+        _save(_load_chat[deal.load.load_id])
     if r.big_truck and item.get("load"):                # tell the load provider and write the field executive alert
         try:
             L = Load(**{**item["load"], "pickup_date": date.fromisoformat(item["load"]["pickup_date"])})
@@ -1243,6 +1299,163 @@ async def call_result(r: CallResult):
         except (TypeError, ValueError, KeyError):
             await _tell(phone, f"A {r.big_truck} ton truck came up on the call with {r.number}. The field executive team is updated.", chat)
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ what each owner said, and the best ones
+RETRY = ("later", "noanswer", "unclear")               # "call again" with no number: these are tried once more
+_MARK = {"yes": "✅ YES", "no": "❌ No", "later": "⏰ Call again later", "noanswer": "📵 Did not pick up",
+         "unclear": "❓ Not clear", "failed": "⚠️ Call failed", "waiting": "… waiting"}
+_RESULT_WORDS = {
+    "call_back_later": "asked to call back later", "truck not free now, call again later": "truck not free now, call again later",
+    "no_answer_retry": "did not answer", "bad_line_retry": "the line was bad", "not answered": "did not pick up",
+    "no answer": "did not pick up", "call did not connect": "the call did not connect", "not_reachable": "not reachable",
+    "declined": "said no to the price", "rejected": "said no", "over_cap": "wants more than the price allowed",
+    "truck does not match": "his truck is not the size / type needed", "do_not_call": "asked not to be called",
+    "wrong_number": "wrong number", "person_requested": "wants to talk to a person",
+    "not_understood_person_calls": "could not be understood: a person should call",
+    "truck not confirmed: a person calls": "did not confirm his truck size: a person should call",
+    "wants_goods_details": "wants to know the goods first: a person should call",
+    "hung up before deciding": "hung up before deciding", "terms not accepted: a person calls": "said no to the terms",
+    "terms: owner needs a person": "had questions on the terms: a person should call",
+    "hung up before the final yes": "hung up before the final yes", "call failed": "the call failed",
+}
+
+
+def _status_of(result: str, booked: bool) -> str:
+    r = (result or "").lower()
+    if booked:
+        return "yes"
+    if any(k in r for k in ("no_answer", "not answered", "no answer", "did not connect", "reachable")):
+        return "noanswer"
+    if any(k in r for k in ("later", "retry")):
+        return "later"
+    if any(k in r for k in ("declined", "rejected", "over_cap", "does not match", "do_not_call", "wrong_number",
+                            "not interested", "not accepted")):
+        return "no"
+    if any(k in r for k in ("call failed", "not called", "crash")):
+        return "failed"
+    return "unclear"
+
+
+def _who(a: dict) -> str:
+    return " ".join(x for x in (a.get("name"), f"({a['truck_no']})" if a.get("truck_no") else "", a.get("number") or "") if x)
+
+
+def _entry(deal, number: str) -> dict:
+    return next((e for e in deal.calls if e["number"] == number), {"number": number})
+
+
+def _by_label(deal, label: str) -> dict | None:
+    return next((e for e in deal.calls if e.get("label", "").lower() == label.lower()), None)
+
+
+def _track(deal, number: str, name: str, truck_no: str, stage: str) -> dict:
+    """The owner's line for this load: labelled T1, T2 ... the first time he is called for it."""
+    e = next((x for x in deal.calls if x["number"] == number), None)
+    if e is None:
+        e = {"label": f"T{len(deal.calls) + 1}", "number": number, "status": "waiting"}
+        deal.calls.append(e)
+    e.update({k: v for k, v in (("name", name), ("truck_no", truck_no)) if v})
+    if stage == "book":
+        e["terms"] = "waiting"
+    elif e.get("status") not in ("yes",):
+        e["status"] = "waiting"
+    return e
+
+
+def _best(deal) -> list[dict]:
+    """The owners who said yes, best first: the lowest price, then who said it first."""
+    yes = [e for e in deal.calls if e.get("status") == "yes"]
+    return sorted(yes, key=lambda e: (e.get("price") is None, e.get("price") or 0, e.get("at", "")))
+
+
+def _owner_words(turns: list[dict]) -> str:
+    said = [t.get("text", "").strip() for t in turns or [] if t.get("who") == "owner" and t.get("text", "").strip()]
+    return " … ".join(said[-2:])[:160]
+
+
+def _note_result(deal, item: dict, r, stage: str) -> str:
+    """One call is over: what the owner said, in the chat. A second-call yes books the load."""
+    e = _track(deal, r.number, item.get("name", ""), item.get("truck_no", ""), "call") if r.number not in {
+        x["number"] for x in deal.calls} else _entry(deal, r.number)
+    words = _RESULT_WORDS.get(r.result, r.result)
+    said = _owner_words(r.turns)
+    tail = (f'\nHe said: "{said}"' if said else "")
+    if stage == "book":
+        if r.booked:
+            e["terms"] = "accepted"
+            deal.state, deal.booked_truck = "booked", r.number
+            deal.price = e.get("price") or deal.price
+            dropped = call_queue.drop_load(deal.load.load_id)
+            return (f"🎉 Booked: {e.get('label', '')} · {_who(e)} accepted the "
+                    f"{deal.load.company + ' ' if deal.load.company else ''}terms. {_route_of(deal.load)} is marked booked"
+                    + (f" at ₹{deal.price:,.0f}" if deal.price else "") + f". {dropped} remaining call(s) cancelled." + tail)
+        e["terms"] = words
+        return f"Terms call · {e.get('label', '')} · {_who(e)}: {words}.{tail}\n{_left(deal)}"
+    e.update(status=_status_of(r.result, r.booked), result=words, said=said, at=datetime.now().isoformat(timespec="seconds"))
+    if r.booked:
+        e["price"] = r.price
+        words = "said yes" + (f" at ₹{r.price:,.0f}" if r.price else "")
+    mark = _MARK[e["status"]]
+    shown = mark if words.lower() in mark.lower() else f"{mark} — {words}"
+    return f"{e.get('label', '')} · {_who(e)}: {shown}.{tail}\n{_left(deal)}".rstrip()
+
+
+def _rate_note(deal) -> str:
+    """The rate the owners hear on the first call: the user's own, else the market-based opening (agents._open_threads)."""
+    if not deal:
+        return ""
+    if deal.load.budget_inr:
+        return (f"Rate told to the owners: ₹{opening_from_rate(deal.load.budget_inr):,.0f} (5% below your rate "
+                f"₹{deal.load.budget_inr:,.0f}). If an owner wants more, he is asked his price; up to "
+                f"₹{deal.load.budget_inr:,.0f} is taken, never above it. Everything else our agent tells them.\n")
+    low, fair, _ = deal.band
+    if not low:
+        return ""
+    offer = round(min(low + 0.25 * (fair - low), deal.ceiling or fair), -2)
+    return (f"Rate told to the owners: about ₹{offer:,.0f} (market rate; no rate given). To set your own, type e.g. "
+            f"rate {round(fair, -3):,.0f}.\n")
+
+
+def _left(deal) -> str:
+    n = sum(1 for i in call_queue._items if (i.get("load") or {}).get("load_id") == deal.load.load_id)
+    return f"{n} call(s) left for this load." if n else ""
+
+
+def _round_over(deal) -> bool:
+    """No call for this load is waiting or on: time for the summary (not after the load is booked)."""
+    lid = deal.load.load_id
+    return deal.state != "booked" and not any((i.get("load") or {}).get("load_id") == lid for i in call_queue._items)
+
+
+def _summary(deal, stage: str) -> str:
+    """All the calls are done: the best ones first, and what to type next."""
+    route = _route_of(deal.load)
+    if stage == "book":
+        return (f"Terms calls for {route} are done and nobody accepted yet. Our agent can call them, or type "
+                f"confirmed <number> / T<n> for another terms call.")
+    line = lambda e: f"{e.get('label', '')} · {_who(e)}" + (f' — "{e["said"]}"' if e.get("said") and e.get("status") != "yes" else "")
+    groups = {k: [e for e in deal.calls if e.get("status") == k] for k in ("later", "unclear", "noanswer", "no", "failed")}
+    out = [f"All calls for {route} are done ({sum(1 for e in deal.calls if e.get('status') != 'waiting')} called)."]
+    best = _best(deal)
+    if best:
+        out.append("\nBest suited (said yes, lowest price first):\n" + "\n".join(
+            f"{i}. {e.get('label', '')} · {_who(e)}" + (f" · ₹{e['price']:,.0f}" if e.get("price") else "")
+            for i, e in enumerate(best, 1)))
+    else:
+        out.append("\nNobody said yes this time.")
+    for k, title in (("later", "Call again later"), ("unclear", "Not clear (a person should call)"),
+                     ("noanswer", "Did not pick up"), ("failed", "Call failed")):
+        if groups[k]:
+            out.append(f"\n{title}:\n" + "\n".join(line(e) for e in groups[k]))
+    if groups["no"]:
+        out.append(f"\nSaid no: {len(groups['no'])} (" + ", ".join(e.get("label", "") for e in groups["no"]) + ")")
+    nxt = ("\nNext: our agent calls the best ones to confirm. Then type who is confirmed, e.g. "
+           f"confirmed {best[0].get('label', '')} or confirmed {best[0]['number']} (or book all for everyone who said yes), "
+           "and the terms call is made." if best else "")
+    if any(groups[k] for k in RETRY):
+        nxt += "\nType call again to try the later / not clear / missed ones once more."
+    return "\n".join(out) + ("\n" + nxt if nxt else "")
 
 
 # ------------------------------------------------------------------ registration

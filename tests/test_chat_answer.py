@@ -77,6 +77,8 @@ def test_common_questions_are_exact_and_need_no_model():
 def test_price_none_is_said_plainly():
     co = _co("x")
     co.deals["L1"].price = None
+    assert "No price agreed yet" in answer(co, "9111111111", "what is the price?")
+    co.deals["L1"].band = (0, 0, 0)                                    # no market range known either
     assert "No price has been agreed" in answer(co, "9111111111", "what is the price?")
 
 

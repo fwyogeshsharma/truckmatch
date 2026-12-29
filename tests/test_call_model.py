@@ -30,6 +30,7 @@ def _call(lines, decision="accept", delay=0.0, material="paint"):
     co.deals["L1"].load.material = material
     co.llm = llm = FakeLLM(co.llm, decision, delay)
     b = TruckMatchBrain(co, tid, CallTrace("test", {}))
+    b.truck_ok = True                                # the truck-size question is tested in test_truck_size.py
     said = []
 
     async def say(text, why=""):
@@ -80,6 +81,7 @@ def test_slow_model_falls_back_in_time(monkeypatch):
     co, tid = demo_deal("+919800000002")
     co.llm = FakeLLM(co.llm, "accept", delay=0.8)
     b = TruckMatchBrain(co, tid, CallTrace("test", {}))
+    b.truck_ok = True                                # the truck-size question is tested in test_truck_size.py
 
     async def run():
         t = time.perf_counter()
@@ -96,7 +98,7 @@ def test_only_price_lines_ask_to_confirm():
     assert _call(["ट्रक कौन सा चाहिए"])[2][-1] == "कंटेनर गाड़ी चाहिए।"
     assert _call(["भाड़ा कितना है"])[2][-1].endswith("कन्फ़र्म कीजिए।")
     b, _, said = _call(["ट्रक कौन सा चाहिए", "हाँ"])                       # a clear yes books at once
-    assert b.outcome()["booked"] and "एजेंट आपको कॉल करेगा" in said[-1]
+    assert b.outcome()["booked"] and "एजेंट आपको कॉल करके कन्फ़र्म करेगा" in said[-1]
     # a yes only the model heard is asked once ("पक्का?"); a question meanwhile repeats that question
     said = _call(["अरे भाई गाड़ी तो लगा दूँगा मैं", "ट्रक कौन सा चाहिए"], decision="accept")[2][-1]
     assert said.endswith("हाँ या नहीं बोलिए।")
@@ -127,7 +129,7 @@ def test_one_question_on_a_call():
     for reply in ("हाँ", "हाँ जी ठीक है", "कन्फर्म", "पक्का"):
         b, _, said = _call([reply])
         assert b.outcome()["booked"] and len(said) == 1, (reply, said)      # straight to the booking line
-        assert "पक्का?" not in said[-1] and said[-1].endswith("आगे की जानकारी के लिए हमारा एजेंट आपको कॉल करेगा। धन्यवाद।")
+        assert "पक्का?" not in said[-1] and said[-1].endswith("हमारा एजेंट आपको कॉल करके कन्फ़र्म करेगा। धन्यवाद।")
     b, _, said = _call(["साठ हजार में कर दूंगा"])                          # below our offer: booked at his figure
     assert b.outcome()["booked"] and b.outcome()["price"] == 60000 and "साठ हज़ार" in said[-1]
 

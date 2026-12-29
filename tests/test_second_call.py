@@ -106,3 +106,30 @@ def test_raydean_second_call_tells_the_owner_loading_and_unloading_can_take_2_to
     companies.sync_standing("Raydean")
     text = companies.md_path("Raydean").read_text(encoding="utf-8")
     assert "## Second call" in text and "Loading and unloading can take 2 to 4 days." in text
+
+
+def test_an_amount_asked_on_the_second_call_sends_the_owner_to_our_agent():
+    """No rate is said on a call: the owner has our agent's number from the first round, so he is asked to call him."""
+    from voice.agent.brain import TruckMatchBrain
+    from voice.agent.trace import CallTrace
+    from truckmatch.llm import T
+    co, tid = build_deal(LOAD, "+919811111111", stage="book")
+    b = TruckMatchBrain(co, tid, CallTrace("test", {}))
+    said = []
+
+    async def say(text, why=""):
+        said.append(text)
+
+    async def hang(reason):
+        b.ending = True
+    b._say, b._hang_up = say, hang
+    b._drain_mine()
+
+    async def run(lines):
+        for t in lines:
+            await b._on_owner(t)
+    asyncio.run(run(["हाँ सुनाइए", "मुंशियाना कितना देना होगा", "प्लाईवुड कितने का है", "कितने दिन लगेंगे"]))
+    assert said[1] == said[2] == T["voice"]["book_rate_agent"] and "दोबारा कॉल" in said[1]
+    assert all("रुपये" not in s and "सौ" not in s for s in said)
+    assert said[3] != T["voice"]["book_rate_agent"]                     # a time, not an amount
+    assert "दोबारा कॉल" in T["voice"]["book_tell"]

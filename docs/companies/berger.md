@@ -12,7 +12,7 @@
 - Truck prices are revised every 6 months (rate sheet not recorded here yet).
 - If a 30 ton truck comes up in the conversation with a truck owner, update the field executive team: the load provider's chat gets a message with the owner's phone number (also logs/field_executive_alerts.jsonl).
 - Only a truck named as 30 ton alerts the team; a 14 wheel is accepted as a normal Berger truck and does not (confirmed by Berger).
-- Loading and unloading: ₹200 per ton, both, paid by Rolling Radius. The agent says this when an owner asks.
+- Loading and unloading: ₹200 per ton, both, paid by Rolling Radius. When an owner asks, the agent says Rolling Radius pays it. No amount is said on a call: when an owner asks, the first call says our agent will call and tell it; the second call asks him to call our agent again.
 
 ### The brief as received (2026-12-28)
 

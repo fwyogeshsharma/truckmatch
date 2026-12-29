@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 from fastapi.testclient import TestClient
@@ -243,16 +243,21 @@ def _chat(monkeypatch):
     from truckmatch import api
     told = []
 
-    async def tell(phone, text):
-        told.append(text)
-    monkeypatch.setattr(api, "_tell", tell)
+    async def send_to(phone, msg):                                  # what _tell pushes to the chat window
+        told.append(msg.get("text") or f"<{msg['type']}>")
+    monkeypatch.setattr(api.manager, "send_to", send_to)
     monkeypatch.setattr(api.co, "deals", {})
     monkeypatch.setattr(api, "_pending", {})
+    monkeypatch.setattr(api, "_draft", {})
+    monkeypatch.setattr(api, "_chat_load", {})
+    monkeypatch.setattr(api, "_load_chat", {})
+    monkeypatch.setattr(api, "company_choices", lambda phone: [])   # chat tests: no company (tests/test_company.py covers them)
     api.call_queue.clear()
 
-    def say(text):
-        r = asyncio.run(api._handle_text_ws("9822033445", text, "Apex"))
-        return told + [m["text"] for m in r.get("sent", [])] + r.get("problems", [])
+    def say(text, chat="main"):
+        told.clear()
+        r = asyncio.run(api._handle_text_ws("9822033445", text, "Apex", chat))
+        return told + r.get("problems", [])
     return api, say
 
 
@@ -285,4 +290,396 @@ def test_full_posting_has_no_reminder_and_route_weight_still_required(monkeypatc
     shown = say("need truck delhi to meerut 12 ton open body tomorrow paint")
     assert not any("Not given" in t for t in shown) and not api._pending
     shown = say("need truck delhi to meerut")
-    assert shown[0].startswith("Weight is required") and any("open body will be used" in t for t in shown)
+    assert any("How many tons of material do you have?" in t for t in shown) and len(api.co.deals) == 1    # kept until the weight comes
+
+
+def test_posting_sent_in_parts_is_joined(monkeypatch):
+    api, say = _chat(monkeypatch)
+    shown = say("mumbai to delhi")
+    assert any("'need truck mumbai to delhi'" in t and "How many tons of material do you have?" in t for t in shown) and not api.co.deals
+    say("10 ton 26/12/2026")                                                    # the parts make one load
+    L = next(iter(api.co.deals.values())).load
+    assert (L.origin, L.destination, L.weight_tonnes) == ("mumbai", "delhi", 10)
+    assert (L.pickup_date.day, L.pickup_date.month, L.pickup_date.year) == (26, 12, 2026)
+    assert not api._draft
+
+
+def test_route_and_weight_without_need_truck_words_is_a_load(monkeypatch):
+    api, say = _chat(monkeypatch)
+    say("mumbai to delhi 10 ton")
+    L = next(iter(api.co.deals.values())).load
+    assert (L.origin, L.destination, L.weight_tonnes) == ("mumbai", "delhi", 10)
+
+
+def test_asking_for_numbers_before_a_load_says_what_is_missing(monkeypatch):
+    api, say = _chat(monkeypatch)
+    assert any(t.startswith("No load posted yet") for t in say("truck owners numbers ?"))
+    say("mumbai to delhi")
+    shown = say("truck owners numbers ?")
+    assert any("not posted yet" in t and "How many tons of material do you have?" in t for t in shown)
+
+
+def test_asking_for_numbers_after_a_load_shows_the_list_again(monkeypatch):
+    api, say = _chat(monkeypatch)
+    first = say("need truck mumbai to delhi 12 ton paint")
+    lists = [t for t in first if "Ph:" in t]
+    if lists:                                                                   # only when no app truck fits
+        assert say("truck owners numbers ?")[-1] == lists[-1]
+
+
+def test_small_talk_never_says_a_load_was_saved(monkeypatch):
+    from truckmatch import chat_answer
+
+    class LLM:
+        online = True
+        def small_talk(self, text, past):
+            return "Hello! Your Mumbai to Delhi load is 10 tonnes scheduled for 26 Dec 2026."
+    class Co:
+        llm = LLM()
+    reply = chat_answer.small_talk(Co(), "9822033445", "10 ton 26/12/2026")
+    assert "scheduled" not in reply and "26 Dec" not in reply
+
+
+def test_any_detail_can_change_after_posting(monkeypatch):
+    api, say = _chat(monkeypatch)
+    say("need truck delhi to meerut 12 ton open body tomorrow paint")
+    shown = say("make it 14 ton")
+    L = next(iter(api.co.deals.values())).load
+    assert L.weight_tonnes == 14 and any(t.startswith("Updated: 14 t") for t in shown)
+    say("kal nahi parso")
+    assert next(iter(api.co.deals.values())).load.pickup_date == date.today() + timedelta(days=2)
+    say("change route to delhi to agra")
+    L = next(iter(api.co.deals.values())).load
+    assert (L.origin, L.destination, L.weight_tonnes, L.material) == ("delhi", "agra", 14, "paint")
+    assert len(api.co.deals) == 1                                               # the same load, changed
+
+
+def test_a_later_part_replaces_the_earlier_one(monkeypatch):
+    api, say = _chat(monkeypatch)
+    say("mumbai to delhi")
+    say("no wait")                                                              # not a part: kept as it was
+    say("10 ton 26/12/2026")
+    assert next(iter(api.co.deals.values())).load.weight_tonnes == 10
+
+
+def test_price_question_gives_the_market_rate(monkeypatch):
+    api, say = _chat(monkeypatch)
+    say("need truck delhi to meerut 12 ton open body tomorrow paint")
+    low, _, high = next(iter(api.co.deals.values())).band
+    shown = say("kitna lagega?")
+    assert any(f"₹{low:,.0f}" in t and f"₹{high:,.0f}" in t for t in shown)
+
+
+def test_chat_continues_after_a_restart(monkeypatch):
+    api, say = _chat(monkeypatch)
+    say("need truck delhi to meerut 12 ton open body tomorrow paint")
+    say("mumbai to delhi")                                                      # a second posting, half typed
+    first = next(iter(api.co.deals.values())).load.load_id
+    monkeypatch.setattr(api.co, "deals", {})                                    # the backend restarts
+    monkeypatch.setattr(api, "_draft", {})
+    monkeypatch.setattr(api, "_pending", {})
+    assert api.restore() == 1 and first in api.co.deals and api._draft
+    say("10 ton")                                                               # the half-typed one goes on
+    L = list(api.co.deals.values())[-1].load
+    assert (L.origin, L.destination, L.weight_tonnes) == ("mumbai", "delhi", 10)
+    say("make it 15 ton")                                                       # and can still change
+    assert list(api.co.deals.values())[-1].load.weight_tonnes == 15
+
+
+def test_every_chat_line_is_written_down(monkeypatch):
+    import json
+    from truckmatch import chat_record
+    api, say = _chat(monkeypatch)
+    say("mumbai to delhi")
+    lines = chat_record.read_lines("+919822033445", "main")
+    assert lines[0]["who"] == "user" and lines[0]["text"] == "mumbai to delhi"
+    assert lines[1]["who"] == "system" and "How many tons of material do you have?" in lines[1]["text"]
+
+
+def test_step_by_step_questions(monkeypatch):
+    api, say = _chat(monkeypatch)
+    assert say("need truck", "c1")[-1].startswith("Step 1/6: Where from?")
+    assert say("Mumbai", "c1")[-1].startswith("Step 2/6: Where to?")
+    assert say("delhi tak", "c1")[-1].startswith("Step 3/6: How many tons of material do you have?")
+    assert say("10", "c1")[-1].startswith("Step 4/6: Truck type?")
+    assert say("something odd", "c1")[-1].startswith("Sorry, I did not get that. Truck type?")
+    assert say("container", "c1")[-1].startswith("Step 5/6: Loading date?")
+    assert say("skip", "c1")[-1].startswith("Step 6/6: What goods?")
+    assert not api.co.deals
+    shown = say("paint", "c1")                                                  # the last answer posts the load
+    L = next(iter(api.co.deals.values())).load
+    assert (L.origin, L.destination, L.weight_tonnes, L.truck_type, L.material, L.pickup_date) == (
+        "mumbai", "delhi", 10, "container", "paint", date.today())
+    assert not any("Not given" in t for t in shown)                             # skipped on purpose: no reminder
+
+
+def test_step_by_step_takes_a_whole_sentence_too(monkeypatch):
+    api, say = _chat(monkeypatch)
+    say("need truck", "c1")
+    assert say("mumbai to delhi 12 ton", "c1")[-1].startswith("Step 4/6")       # route and tons in one go
+    say("skip", "c1"); say("kal", "c1"); say("skip", "c1")
+    L = next(iter(api.co.deals.values())).load
+    assert (L.origin, L.weight_tonnes, L.truck_type) == ("mumbai", 12, "open_body")
+
+
+def test_each_chat_has_its_own_load(monkeypatch):
+    api, say = _chat(monkeypatch)
+    say("need truck delhi to meerut 12 ton open body tomorrow paint", "a")
+    say("need truck mumbai to pune 8 ton container tomorrow steel", "b")
+    assert len(api.co.deals) == 2
+    say("make it 14 ton", "a")                                                  # changes chat a's load only
+    by_route = {d.load.destination: d.load for d in api.co.deals.values()}
+    assert by_route["meerut"].weight_tonnes == 14 and by_route["pune"].weight_tonnes == 8
+    assert "Meerut" in " ".join(say("kitne ton ka hai?", "a")) and "Pune" in " ".join(say("kitne ton ka hai?", "b"))
+    shown = say("need truck lucknow to kanpur 5 ton", "a")                      # a second load in chat a: refused
+    assert any("Tap + New chat" in t for t in shown) and len(api.co.deals) == 2
+
+
+def test_calls_use_the_chats_own_list(monkeypatch):
+    api, say = _chat(monkeypatch)
+    say("need truck delhi to meerut 12 ton open body tomorrow paint", "a")
+    say("call 9876543210", "a")
+    assert api.call_queue.take()["load"]["destination"] == "meerut"
+    shown = say("call all", "b")                                                # chat b has no list
+    assert any("in this chat yet" in t for t in shown)
+
+
+def test_form_posts_a_load(monkeypatch):
+    import asyncio
+    api, say = _chat(monkeypatch)
+    form = {"from": "Delhi", "to": "Meerut", "weight": "12", "truck_type": "container", "date": "2026-12-30",
+            "goods": "Paint", "budget": "", "notes": "fragile"}
+    r = asyncio.run(api._handle_form_ws("9822033445", form, "Apex", "f1"))
+    L = next(iter(api.co.deals.values())).load
+    assert r["understood"] and (L.origin, L.destination, L.weight_tonnes, L.truck_type, L.material, L.notes) == (
+        "delhi", "meerut", 12, "container", "paint", "fragile")
+    assert L.pickup_date == date(2026, 12, 30) and not api._pending
+    bad = asyncio.run(api._handle_form_ws("9822033445", {"from": "Delhi", "to": "", "weight": "0"}, "Apex", "f2"))
+    assert not bad["understood"] and any("cities" in p for p in bad["problems"])
+
+
+def test_repeat_a_past_load(monkeypatch):
+    import asyncio
+    api, say = _chat(monkeypatch)
+    say("need truck delhi to meerut 12 ton container tomorrow paint", "a")
+    first = next(iter(api.co.deals.values())).load
+    shown = say("repeat parso", "b")                                            # typed in a new chat
+    L = api.co.deals[api._chat_load[api._ck("+919822033445", "b")]].load
+    assert L.load_id != first.load_id and (L.origin, L.destination, L.weight_tonnes, L.truck_type, L.material) == (
+        "delhi", "meerut", 12, "container", "paint")
+    assert L.pickup_date == date.today() + timedelta(days=2) and any(t.startswith("Repeated:") for t in shown)
+    asyncio.run(api._handle_repeat_ws("9822033445", first.load_id, "c"))       # the Repeat button
+    assert len(api.co.deals) == 3
+
+
+def test_chats_come_back_after_a_restart(monkeypatch):
+    from truckmatch import chat_record
+    api, say = _chat(monkeypatch)
+    say("need truck delhi to meerut 12 ton open body tomorrow paint", "a")
+    say("need truck", "b"); say("pune", "b")                                    # chat b: half way through the steps
+    for name in ("deals",):
+        monkeypatch.setattr(api.co, name, {})
+    for name in ("_draft", "_pending", "_chat_load", "_load_chat"):
+        monkeypatch.setattr(api, name, {})
+    assert api.restore() == 1
+    assert say("agra", "b")[-1].startswith("Step 3/6")                          # chat b goes on where it stopped
+    say("make it 14 ton", "a")
+    assert next(d for d in api.co.deals.values() if d.load.destination == "meerut").load.weight_tonnes == 14
+    titles = {c["chat"]: c["title"] for c in api._chat_list("+919822033445")}
+    assert titles["a"].startswith("Delhi → Meerut") and "pune" in titles["b"]
+    assert chat_record.read_lines("+919822033445", "b")[0]["text"] == "need truck"
+
+
+def test_typed_words_open_the_form(monkeypatch):
+    api, say = _chat(monkeypatch)
+    for t in ("form", "give form", "Give me the form", "form do", "form bhejo", "form chahiye", "open form please"):
+        assert "<open_form>" in say(t, "x"), t
+    assert not api.co.deals and "<open_form>" not in say("form ka matlab kya hai?", "x")
+    say("need truck delhi to meerut 12 ton open body tomorrow paint", "y")
+    shown = say("give form", "y")                                               # this chat has its load already
+    assert "<open_form>" not in shown and any("Tap + New chat to fill a form" in t for t in shown)
+
+
+def test_clear_keeps_the_load_and_delete_removes_it(monkeypatch):
+    from truckmatch import chat_record
+    api, say = _chat(monkeypatch)
+    phone = "+919822033445"
+    say("need truck delhi to meerut 12 ton open body tomorrow paint", "a")
+    say("call 9876543210", "a")
+    say("need truck", "b"); say("pune", "b")
+    api.clear_chat(phone, "a")                                                  # lines go, the load stays
+    assert chat_record.read_lines(phone, "a") == [] and api._chat_deal(api._ck(phone, "a"))
+    assert {c["chat"] for c in api._chat_list(phone)} == {"a", "b"}
+    say("make it 14 ton", "a")
+    assert next(iter(api.co.deals.values())).load.weight_tonnes == 14
+    api.clear_chat(phone, "b")                                                  # nothing left: gone from the list
+    assert not api._draft and {c["chat"] for c in api._chat_list(phone)} == {"a"}
+    api.delete_chat(phone, "a")                                                 # load and its waiting call go too
+    assert not api.co.deals and len(api.call_queue) == 0 and api._chat_list(phone) == []
+    assert list((chat_record.DIR / "919822033445" / "deleted").glob("a-*.json"))   # moved, not erased
+    monkeypatch.setattr(api.co, "deals", {})
+    assert api.restore() == 0                                                   # not back after a restart
+
+
+
+def _result(api, booked, price=None, result="accepted", said=""):
+    """The voice laptop: takes the next call and reports how it ended. Returns the number called."""
+    import asyncio
+    item = asyncio.run(api.next_call())
+    turns = [{"who": "agent", "text": "भाड़ा नौ हज़ार"}, {"who": "owner", "text": said}] if said else []
+    asyncio.run(api.call_result(api.CallResult(number=item["number"], result=result, booked=booked, price=price,
+                                               turns=turns)))
+    return item["number"]
+
+
+def _yes(deal):
+    return [e["number"] for e in deal.calls if e.get("status") == "yes"]
+
+
+THREE = "call 9876543210, 9123456780, 9988776655"
+
+
+def test_every_call_is_told_and_the_others_are_still_called(monkeypatch):
+    api, say = _chat(monkeypatch)
+    say("need truck delhi to meerut 12 ton open body tomorrow paint", "a")
+    shown = say(THREE, "a")
+    assert any("T1 · +919876543210" in t and "T3 · +919988776655" in t for t in shown)
+    n1 = _result(api, True, 9000, said="हाँ ठीक है")
+    deal = next(iter(api.co.deals.values()))
+    assert len(api.call_queue) == 2 and deal.state != "booked" and _yes(deal) == [n1]
+    _result(api, False, result="call_back_later", said="अभी गाड़ी चला रहा हूँ")
+    told = say("status?", "a")
+    assert any("Said yes on the call" in t and "T1" in t for t in told)
+
+
+def test_each_call_and_the_summary_show_in_the_chat(monkeypatch):
+    import asyncio
+    api, say = _chat(monkeypatch)
+    told = []
+
+    async def tell(phone, text, chat="main"):
+        told.append(text)
+    monkeypatch.setattr(api, "_tell", tell)
+    say("need truck delhi to meerut 12 ton open body tomorrow paint", "a")
+    say(THREE, "a")
+    told.clear()
+    _result(api, True, 9500, said="हाँ ठीक है")
+    assert "T1" in told[0] and "YES" in told[0] and "₹9,500" in told[0] and 'He said: "हाँ ठीक है"' in told[0]
+    _result(api, False, result="call_back_later", said="शाम को कॉल करना")
+    assert "T2" in told[1] and "Call again later" in told[1] and "शाम को" in told[1]
+    _result(api, True, 9000, said="ठीक है भेज दूँगा")
+    summary = told[-1]
+    assert "All calls for Delhi → Meerut are done" in summary
+    best = summary.split("Best suited")[1]
+    assert best.index("T3") < best.index("T1")                                 # the lower price first
+    assert "Call again later" in summary and "confirmed T3" in summary and "call again" in summary
+
+
+def test_terms_call_goes_to_the_owners_who_said_yes_and_the_first_yes_books(monkeypatch):
+    api, say = _chat(monkeypatch)
+    say("need truck delhi to meerut 12 ton open body tomorrow paint", "a")
+    shown = say("make second call", "a")
+    assert any("nobody for the terms call" in t for t in shown) and not len(api.call_queue)
+    say(THREE, "a")
+    n1, _, n3 = _result(api, True, 9500), _result(api, False, result="busy"), _result(api, True, 9000)
+    say("book all", "a")
+    queued = [i["number"] for i in api.call_queue._items]
+    assert queued == [n3, n1] and all(i["stage"] == "book" for i in api.call_queue._items)   # best (cheapest) first
+    _result(api, False, result="terms not accepted: a person calls")              # n3 says no to the terms
+    deal = next(iter(api.co.deals.values()))
+    assert deal.state != "booked" and "no to the terms" in api._entry(deal, n3)["terms"]
+    _result(api, True)                                                         # n1 accepts the terms
+    assert deal.state == "booked" and deal.booked_truck == n1 and deal.price == 9500
+    assert any("booked" in t for t in say("status?", "a"))
+    assert any(n1 in t for t in say("kiska truck book hua?", "a"))
+    shown = say("call all", "a")
+    assert any("already booked" in t for t in shown) and not len(api.call_queue)
+
+
+def test_confirmed_by_label_or_number_makes_the_terms_call(monkeypatch):
+    api, say = _chat(monkeypatch)
+    say("need truck delhi to meerut 12 ton open body tomorrow paint", "a")
+    say(THREE, "a")
+    _result(api, True, 9500), _result(api, True, 9400), _result(api, True, 9300)
+    say("confirmed T2", "a")
+    assert [(i["number"], i["stage"]) for i in api.call_queue._items] == [("+919123456780", "book")]
+    api.call_queue.clear()
+    say("9988776655 and T1 confirmed", "a")
+    assert [i["number"] for i in api.call_queue._items] == ["+919988776655", "+919876543210"]
+    api.call_queue.clear()
+    shown = say("book T9", "a")
+    assert any("No call has that label" in t for t in shown) and not len(api.call_queue)
+
+
+def test_call_again_retries_the_later_missed_and_unclear_ones(monkeypatch):
+    api, say = _chat(monkeypatch)
+    say("need truck delhi to meerut 12 ton open body tomorrow paint", "a")
+    say("call 9876543210, 9123456780, 9988776655, 9811111111", "a")
+    _result(api, False, result="call_back_later"), _result(api, False, result="not answered")
+    _result(api, False, result="declined"), _result(api, False, result="hung up before deciding")
+    say("call again", "a")
+    assert [i["number"] for i in api.call_queue._items] == ["+919876543210", "+919123456780", "+919811111111"]
+    assert all(i["stage"] == "call" for i in api.call_queue._items)
+    api.call_queue.clear()
+    say("call T3 again", "a")
+    assert [i["number"] for i in api.call_queue._items] == ["+919988776655"]
+
+
+def test_booking_cancels_the_loads_other_waiting_calls(monkeypatch):
+    api, say = _chat(monkeypatch)
+    say("need truck delhi to meerut 12 ton open body tomorrow paint", "a")
+    say("call 9876543210, 9123456780", "a")
+    _result(api, True, 9000), _result(api, True, 9100)
+    say("book all", "a")
+    _result(api, True)
+    assert not len(api.call_queue)
+
+
+def test_the_calls_come_back_after_a_restart(monkeypatch):
+    api, say = _chat(monkeypatch)
+    say("need truck delhi to meerut 12 ton open body tomorrow paint", "a")
+    say("call 9876543210", "a")
+    n1 = _result(api, True, 9000)
+    for store in ("_chat_load", "_load_chat"):
+        monkeypatch.setattr(api, store, {})
+    monkeypatch.setattr(api.co, "deals", {})
+    api.restore()
+    deal = next(iter(api.co.deals.values()))
+    assert _yes(deal) == [n1] and deal.calls[0]["label"] == "T1"
+    say("confirmed T1", "a")
+    _result(api, True)
+    api.co.deals.clear(); api._chat_load.clear(); api._load_chat.clear()
+    api.restore()
+    deal = next(iter(api.co.deals.values()))
+    assert deal.state == "booked" and deal.booked_truck == n1 and deal.price == 9000
+
+
+def test_ways_of_asking_for_calls():
+    from truckmatch.calls import parse
+    kind = lambda t: (lambda p: p and (p["stage"], p["mode"]))(parse(t))
+    for t in ("call", "call all", "call above", "Call all the above owners", "sabko call karo", "start calling", "call kar do"):
+        assert kind(t) == ("call", "list"), t
+    for t in ("call 9876543210", "call T2", "call t2 and t5"):
+        assert kind(t) == ("call", "one"), t
+    for t in ("call again", "call T2 again", "call them again", "retry"):
+        assert kind(t) == ("call", "again"), t
+    for t in ("book all", "make second call", "confirmed", "these are confirmed", "call the best ones"):
+        assert kind(t) == ("book", "best"), t
+    for t in ("book 9876543210", "9876543210 confirmed", "T1, T3 booked", "second call to T3", "confirm T1 and T4"):
+        assert kind(t) == ("book", "one"), t
+    for t in ("call stop", "stop calls", "cancel calls"):
+        assert kind(t) == ("call", "stop"), t
+    for t in ("booked hai kya?", "is it booked?", "call me tomorrow about price", "kitne call hue", "ok", "stop"):
+        assert parse(t) is None, t
+
+
+def test_the_route_rate_is_kept_changed_and_shown_when_calling(monkeypatch):
+    api, say = _chat(monkeypatch)
+    say("need truck delhi to meerut 12 ton open body tomorrow paint 40000", "a")
+    deal = next(iter(api.co.deals.values()))
+    assert deal.load.budget_inr == 40000
+    shown = say("rate 42000 kar do", "a")
+    assert deal.load.budget_inr == 42000 and any("42,000" in t for t in shown)
+    shown = say("call 9876543210", "a")
+    assert any("Rate told to the owners: ₹39,900 (5% below your rate ₹42,000" in t for t in shown)
+    assert api.call_queue._items[0]["load"]["budget_inr"] == 42000

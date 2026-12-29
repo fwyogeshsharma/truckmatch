@@ -30,12 +30,12 @@ def test_several_numbers_are_queued_in_order(monkeypatch):
     from truckmatch import api
     said = []
 
-    async def tell(phone, text):
+    async def tell(phone, text, chat="main"):
         said.append(text)
     monkeypatch.setattr(api, "_tell", tell)
     monkeypatch.setattr(api, "call_queue", CallQueue())
     asyncio.run(api._request_call("+919000000002", "call 9876543210, 123, 9123456780", "one"))
-    assert "123" in said[0] and "2 call(s)" in said[1]
+    assert "123" in said[0] and "2 owner(s)" in said[1]
     assert [api.call_queue.take()["number"] for _ in range(2)] == ["+919876543210", "+919123456780"]
     assert api.call_queue.take() is None
 

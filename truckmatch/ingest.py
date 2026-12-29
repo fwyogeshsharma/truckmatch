@@ -151,7 +151,7 @@ def parse_money(v) -> float | None:
         x *= 1_000
     elif unit in ("lakh", "lac", "l"):
         x *= 100_000
-    return x
+    return round(x, 2)
 
 
 def parse_phone(v) -> str:
@@ -331,8 +331,8 @@ def parse_feedback(text: str) -> tuple[int, str] | None:
     if not (has_trigger or has_pos or has_neg):
         return None
 
-    # Also reject messages that look like load/truck requirements
-    if any(w in low for w in LOAD_WORDS) or any(w in low for w in TRUCK_WORDS):
+    # Also reject messages that look like load/truck requirements, or a route rate ("rate 42000" is no 4-star rating)
+    if any(w in low for w in LOAD_WORDS) or any(w in low for w in TRUCK_WORDS) or find_money(text):
         return None
 
     # Try to extract an explicit star rating
@@ -408,7 +408,28 @@ def missing_for_load(text: str, material: str | None = None) -> list[str]:
     return out
 
 
-MONEY = re.compile(r"(?:rate|budget|freight|rs\.?|₹|inr|offer)\s*[:\-]?\s*(\d[\d,]*(?:\.\d+)?\s*(?:k|lakh|lac)?)", re.I)
+MONEY = re.compile(r"(?:rate|budget|freight|price|bhada|bhaada|bhara|kiraya|rs\.?|₹|inr|offer)\s*[:\-]?\s*(\d[\d,]*(?:\.\d+)?(?:\s*(?:k|lakh|lac)(?![a-z]))?)", re.I)
+# The price the user gives for the route, written any common way: "rate 40000", "₹40,000", "40k", "1.1 lakh",
+# "40,000 rs", "40000 rupees", or a bare round amount "... paint 40000". Never a phone number, a date or a weight.
+_MONEY_AFTER = re.compile(r"(?<![\d/.\-])(\d[\d,]*(?:\.\d+)?)\s*(k|hazar|hazaar|hajar|thousand|lakh|lac|rs\.?|rupees?|rupaye|rupay|/-|₹)(?![a-z])", re.I)
+_MONEY_BARE = re.compile(r"(?<![\d/.\-:+])(\d{1,3}(?:,\d{2,3})+|\d{4,7})(?![\d/.\-:])(?!\s*(?:kg|ton|tonne|t\b|mt|ft|feet|wheel|chakka|km))", re.I)
+
+
+def find_money(text: str) -> float | None:
+    """The route price in a chat message, in rupees, or None."""
+    for rx in (MONEY, _MONEY_AFTER):
+        m = rx.search(text or "")
+        if m:
+            unit = (m.group(2) if rx is _MONEY_AFTER else "") or ""
+            unit = "k" if unit.lower() in ("hazar", "hazaar", "hajar", "thousand") else unit
+            v = parse_money(m.group(1) + (unit if unit.lower() in ("k", "lakh", "lac") else ""))
+            if v and v >= 1000:
+                return v
+    for m in _MONEY_BARE.finditer(text or ""):
+        v = parse_money(m.group(1))
+        if v and v >= 1000 and not (2020 <= v <= 2040 and "," not in m.group(1)):     # not a year
+            return v
+    return None
 
 
 def _first_city_after(text: str, keywords: list[str]) -> str:
@@ -452,12 +473,11 @@ def parse_message(text: str, sender: str = "", ref: date | None = None):
             return "load", None, {"source": "text", "text": text[:120], "problems": ["route not understood"]}
         if w is None:
             return "load", None, {"source": "text", "text": text[:120], "problems": ["weight missing"]}
-        mm = MONEY.search(text)
         return "load", Load(
             load_id=_new_id("L"), shipper_id="S-" + re.sub(r"\W", "", sender.lower())[:12] or "wa",
             shipper_name=sender or "WhatsApp shipper", phone=phone, origin=origin, destination=dest,
             weight_tonnes=w, truck_type=ttype, pickup_date=d,
-            budget_inr=parse_money(mm.group(1)) if mm else None,
+            budget_inr=find_money(text),
             material=find_material(text),
             notes=text[:200], source="whatsapp"), None
 

@@ -46,11 +46,17 @@ def build_context(co, phone: str, market: bool = False, load_ids: list[str] | No
                 "truck_size": ", ".join(x for x in (L.truck_size, L.truck_wheels, L.truck_feet) if x)}
         if L.phone == phone:
             booked = co.trucks.get(d.booked_truck) if d.booked_truck else None
+            booked = ({"owner": booked.owner_name, "phone": booked.phone} if booked else       # booked on a call: by number
+                      next(({"owner": a.get("name") or "the truck owner", "phone": a["number"]}
+                            for a in getattr(d, "calls", []) if a["number"] == d.booked_truck), None))
             mine_load.append({**base, "load_id": L.load_id, "state": d.state, "agreed_price_inr": d.price,
                               **({"market_rate_inr": [d.band[0], d.band[2]] if d.band and d.band[0] else None}
                                  if market else {}),
                               "trucks_contacted": len(d.threads),
-                              "booked_truck": {"owner": booked.owner_name, "phone": booked.phone} if booked else None,
+                              "booked_truck": booked,
+                              "agreed": [{"owner": a.get("name") or "", "phone": a["number"], "price": a.get("price"),
+                                          "label": a.get("label", "")}
+                                         for a in getattr(d, "calls", []) if a.get("status") == "yes"],
                               "recent_messages": [e["text"] for e in d.log if e.get("role") == "shipper"][-LOG_LINES:]})
         for th in d.threads.values():
             if th.truck.phone == phone:
@@ -124,6 +130,8 @@ LINES = {
         "contacted": "{n} truck owner(s) have been contacted for your {route} load.",
         "booked_truck": "{owner} ({phone}) is booked for your {route} load.",
         "booked_none": "No truck is booked for your {route} load yet.",
+        "agreed": "Said yes on the call: {said}. After our agent confirms, type e.g. confirmed T1 for the terms call.",
+        "state_agreed": "waiting for your confirmation: truck owners said yes on the call",
         "t_status": "The {route} load offered to your truck {truck}: {state}.",
         "t_price": "The offer to you for the {route} load is {price}.",
         "t_price_none": "There is no offer to you for the {route} load yet.",
@@ -148,6 +156,8 @@ LINES = {
         "contacted": "Aapke {route} load ke liye {n} truck owner se baat hui hai.",
         "booked_truck": "Aapke {route} load ke liye {owner} ({phone}) book hain.",
         "booked_none": "Aapke {route} load ke liye abhi koi truck book nahi hua hai.",
+        "agreed": "Call par haan bola: {said}. Agent confirm kare, phir terms call ke liye e.g. confirmed T1 likhiye.",
+        "state_agreed": "aapke confirmation ka intezaar kar raha hai: truck owners ne call par haan bola hai",
         "t_status": "{route} ka load jo aapke truck {truck} ko offer hua: {state}.",
         "t_price": "{route} load ke liye aapko {price} ka offer hai.",
         "t_price_none": "{route} load ke liye abhi aapko koi offer nahi hai.",
@@ -192,7 +202,8 @@ def exact_answer(data: dict, text: str) -> str | None:
         d = data["loads_I_posted"][-1]
         route = d["route"].replace(" to ", " → ")
         price = f"₹{d['agreed_price_inr']:,.0f}" if d["agreed_price_inr"] else None
-        f = dict(route=route, weight=_pretty(d["weight_tonnes"]), state=L["states"].get(d["state"], d["state"]),
+        state = L["state_agreed"] if d.get("agreed") and d["state"] != "booked" else L["states"].get(d["state"], d["state"])
+        f = dict(route=route, weight=_pretty(d["weight_tonnes"]), state=state,
                  date=date.fromisoformat(d["pickup_date"]).strftime("%d %b %Y"), material=d["material"], n=d["trucks_contacted"],
                  origin=d["route"].split(" to ")[0], dest=d["route"].split(" to ")[-1], price=price)
         for t in topics[:3]:
@@ -209,6 +220,10 @@ def exact_answer(data: dict, text: str) -> str | None:
                 out.append(L["booked_truck"].format(**f, **b) if b else L["booked_none"].format(**f))
             else:
                 out.append(L[t].format(**f))
+            if t in ("status", "booked_truck") and d.get("agreed") and d["state"] != "booked":
+                said = ", ".join(" ".join(x for x in (a.get("label"), a["owner"], a["phone"]) if x)
+                                 + (f" (₹{a['price']:,.0f})" if a.get("price") else "") for a in d["agreed"])
+                out.append(L["agreed"].format(**f, said=said))
     elif data["loads_offered_to_my_trucks"]:
         d = data["loads_offered_to_my_trucks"][-1]
         route = d["route"].replace(" to ", " → ")

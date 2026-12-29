@@ -149,7 +149,7 @@ def test_a_call_waits_for_the_company_and_then_carries_it(monkeypatch):
     asyncio.run(api._request_call(ck, "call 9876543210", "one"))
     assert len(api.call_queue) == 0                                    # nothing waits to be dialled
     assert "Before calling" in told[-1] and "Which company is this load for?" in told[-1]
-    assert api._pending[ck]["held"] == [("call 9876543210", "one")]
+    assert [t for t, _ in api._pending[ck]["held"]] == ["call 9876543210"]
 
     for text, command in api._complete_pending(ck, "3"):               # the answer releases the held call
         asyncio.run(api._request_call(ck, text, command))
@@ -251,7 +251,7 @@ def test_book_in_the_chat_queues_a_booking_call_with_the_companys_terms(monkeypa
     deal.load.truck_size = "25 ton"                                  # Berger's sizes are asked before any call
     api._pending.pop(ck, None)
     asyncio.run(api._handle_ws("+919811100008", "main", "book 9876543210"))
-    assert "booking call(s) saved" in told[-1] and "reads the Berger terms" in told[-1]
+    assert "Terms call (second call)" in told[-1] and "reads the Berger terms" in told[-1]
     q = api.call_queue.take()
     assert q["stage"] == "book" and q["number"] == "+919876543210" and q["load"]["company"] == "Berger"
     asyncio.run(api._handle_ws("+919811100008", "main", "call 9123456780"))
