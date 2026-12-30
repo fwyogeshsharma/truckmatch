@@ -21,7 +21,7 @@ from pipecat.pipeline.task import PipelineParams, PipelineTask
 from truckmatch.agents import Coordinator
 from truckmatch.schemas import Load, Truck
 from voice import call_settings as cfg
-from voice.agent.brain import TruckMatchBrain
+from voice.agents import brain_for
 from voice.agent.trace import CallTrace
 from voice.agent.clients import Ears, Mouth
 from voice.agent.speech import MouthProcessor
@@ -62,7 +62,7 @@ async def main(a):
                                          "max_turn_wait": cfg.MAX_TURN_WAIT_SECS, "barge_in": not a.no_barge_in}})
     turn = HindiTurnTaker(ears, barge_in=not a.no_barge_in)
     turn.on_turn_stats = log.turn_audio
-    brain = TruckMatchBrain(co, truck_id, log)
+    brain = brain_for(co)(co, truck_id, log)
     speech = MouthProcessor(mouth, cfg.AGENT_VOICE)
     speech.on_tts_stats = log.agent_audio
 

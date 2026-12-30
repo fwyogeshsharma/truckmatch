@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS call_turns (
 );
 CREATE INDEX IF NOT EXISTS call_turns_call ON call_turns (call_row, n);
 
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS agent TEXT NOT NULL DEFAULT 'tezzmax';        -- which call agent phoned him
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS owner_cap_inr BIGINT;      -- the most this call could pay (from his last deal)
 
 -- the whole conversation as the voice laptop recorded it (every turn, what was understood, why the agent said each line):
@@ -400,10 +401,10 @@ def call_started(item: dict) -> int | None:
     """A call handed to the dialler. Returns the row id (kept with the call until its result comes)."""
     load = item.get("load") or {}
     _run("""UPDATE calls SET result='no result reported' WHERE result='dialling' AND started_at < now() - interval '30 minutes'""")
-    row = _run("""INSERT INTO calls (load_id, number, stage, company, requested_by, owner_cap_inr) VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
+    row = _run("""INSERT INTO calls (load_id, number, stage, company, requested_by, owner_cap_inr, agent) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
                (load.get("load_id") if load else None, item.get("number", ""), item.get("stage", "call"),
                 (load or {}).get("company", "") or "", item.get("requester", "") or "",
-                _rupees((item.get("owner_cap") or {}).get("amount"))), fetch="one")
+                _rupees((item.get("owner_cap") or {}).get("amount")), item.get("agent") or "tezzmax"), fetch="one")
     if row and load.get("load_id") and not _run("SELECT 1 FROM loads WHERE load_id=%s", (load["load_id"],), "one"):
         _run("UPDATE calls SET load_id=NULL WHERE id=%s", (row["id"],))          # a demo load that was never saved
     return row["id"] if row else None

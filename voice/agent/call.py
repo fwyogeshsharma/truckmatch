@@ -19,7 +19,7 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
 from voice import call_settings as cfg
 from voice.agent.bot import demo_deal
-from voice.agent.brain import TruckMatchBrain
+from voice.agents import brain_for
 from voice.agent.sim import Clock, Recorder, SimLine
 from voice.agent.speech import MouthProcessor
 from voice.agent.trace import CallTrace
@@ -140,7 +140,7 @@ async def run_call(chunks, send, clear, ears, mouth, *, mode: str, script: list[
     turn.on_turn_stats = on_turn
     vad_rows: list[dict] = []
     turn.on_vad = vad_rows.append
-    brain = TruckMatchBrain(co, truck_id, log)
+    brain = brain_for(co)(co, truck_id, log)       # the brain of the agent that built this call
     speech = MouthProcessor(mouth, cfg.AGENT_VOICE)
     speech.on_tts_stats = log.agent_audio
 

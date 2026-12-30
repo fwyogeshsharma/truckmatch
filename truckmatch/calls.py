@@ -156,40 +156,13 @@ def listed_trucks(message: str) -> list[dict]:
     return out
 
 
-def build_deal(load: dict, number: str, name: str = "", truck_no: str = "", stage: str = "call", owner_cap: float | None = None):
+def build_deal(load: dict, number: str, name: str = "", truck_no: str = "", stage: str = "call", owner_cap: float | None = None,
+               agent: str | None = None):
     """(Coordinator, truck_id) with the opening offer for this load waiting in the outbox, for one owner.
-    stage "book" is the second call: no offer; the opening is the company's terms, read in parts (see companies.py)."""
-    from . import companies
-    from .agents import Coordinator, Message
-    from .schemas import Load, Truck
-    L = Load(**{**load, "pickup_date": date.fromisoformat(load["pickup_date"])})
-    truck = Truck("T1", "O1", name or "Sir", number, truck_no or "-",
-                  L.truck_type, max(L.weight_tonnes, 1), L.origin, L.pickup_date, [L.destination])
-    co = Coordinator()
-    co.voice_phones.add(number)
-    co.add_trucks([truck])
-    co.post_load(L)
-    if owner_cap and stage != "book" and L.load_id in co.deals:       # what he agreed to last time is the most we pay him
-        deal = co.deals[L.load_id]
-        deal.ceiling = min(deal.ceiling, float(owner_cap)) if deal.ceiling else float(owner_cap)
-        co._trace("owner_cap", cap=float(owner_cap), ceiling=deal.ceiling, rule="his last agreed price on this route is his ceiling")
-    if stage == "book":
-        groups = companies.second_call_groups(L.company)
-        co.second_call = {"company": L.company, "groups": groups, "asks": companies.second_call_asks(L.company),
-                          "payment": companies.second_call_payment(L.company)}
-        co.outbox = []
-        facts = dict(origin=L.origin.title(), dest=L.destination.title(), company=L.company,
-                     date=L.pickup_date.strftime("%d %b"))          # spoken as "तीस दिसंबर" (as on the first call)
-        from .hindi import amount_to_hindi_words
-        first = ([co._say("book_open_listen" if len(groups) > 1 else "book_open_listen_one", "voice", **facts, n=amount_to_hindi_words(len(groups), rupaye=False))] if groups
-                 else [co._say("book_open_plain", "voice", **facts) + " " + co._say("book_final_plain", "voice")])
-        co.outbox = [Message(number, "carrier", L.load_id, t.strip()) for t in first]
-        return co, "T1"
-    co.shipper_reply(L.load_id, "ok")           # typing the call command is the shipper's go-ahead
-    co.outbox = [m for m in co.outbox if m.role == "carrier"]
-    if not co.outbox:
-        raise ValueError(f"no offer could be made for load {L.load_id}")
-    return co, "T1"
+    agent: which call agent talks ("tezzmax", "rr"; None: the default). Each agent builds its own deal
+    (voice/agents/<agent>/deal.py): what it says first and how the call goes."""
+    from voice.agents import get_agent
+    return get_agent(agent).build_deal(load, number, name, truck_no, stage, owner_cap)
 
 
 class CallQueue:
