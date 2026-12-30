@@ -11,7 +11,7 @@ class _NoLLM:
     online = local = False
 
     def __init__(self, real):
-        self.speak = real.speak
+        self.speak, self.voice = real.speak, real.voice
 
 
 def _call(lines, company="Berger", size="25 ton", weight=12):
@@ -66,3 +66,10 @@ def test_misheard_ton_words_still_count():
     assert sizes_in("पच्चीस टंग बारह चक्के") == [(25.0, "tonnes"), (12.0, "wheels")]
     b, said, why = _call(["नौ टंकी गाड़ी है"])
     assert b.call_result == "truck does not match"
+
+
+def test_his_truck_statement_counts_even_with_a_bystanders_question_word():
+    from voice.agents.tezzmax.brain import TezzMaxBrain as B
+    assert not B._is_question("कौन आया है पच्चीस टन बारह चक्के की गाड़ी है पक्का गाड़ी में आता हूँ")
+    assert not B._is_question("मेरी गाड़ी पच्चीस टन की है")
+    assert B._is_question("कितने टन की गाड़ी है") and B._is_question("गाड़ी कितने टन की है?") and B._is_question("कौन सा माल है")

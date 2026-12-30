@@ -8,5 +8,5 @@ from voice.agents.tezzmax.deal import build_deal
 
 def build_deal_for_agent(load, number, name="", truck_no="", stage="call", owner_cap=None):
     """Called by voice.agents: an RR call, said in the RR lines."""
-    from voice.agents import get_agent
-    return build_deal(load, number, name, truck_no, stage, owner_cap, script=get_agent("rr").voice(), agent="rr")
+    from voice.agents import AGENTS
+    return build_deal(load, number, name, truck_no, stage, owner_cap, script=AGENTS["rr"].voice(), agent="rr")

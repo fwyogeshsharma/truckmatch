@@ -4,6 +4,7 @@ Also runs the call itself: opening line, "are you there?" after silence, hanging
 or closed, and the call log (one JSON file per call in logs/calls/<date>/, no database).
 """
 import asyncio
+import re
 import time
 
 from loguru import logger
@@ -255,7 +256,18 @@ class TezzMaxBrain(FrameProcessor):
     @classmethod
     def _is_question(cls, text: str) -> bool:
         low = (text or "").lower()
+        if cls._says_his_truck(low):                  # "पच्चीस टन की गाड़ी है": his truck, even with a stray "कौन" around
+            return False
         return any(w in low for w in cls.QUESTION_WORDS)
+
+    # "पच्चीस टन बारह चक्के की गाड़ी है", "मेरी गाड़ी 25 टन की है": a statement about his own truck
+    HIS_TRUCK = re.compile("(टन|चक्क\\S*|फ़ीट|फ़ीट|फीट|फुट|फ़ुट|फ़ुट|ton|wheel\\S*|feet)\\s+(की|का|के|वाली)?\\s*"
+                           "(गा(?:ड़|ड़|ड)ी|ट्रक|gaadi|gadi|truck)\\s+(है|हैं|हे|h|hai)(?!\\S)"
+                           "|(मेरी|मेरा|हमारी|हमारा|अपनी)\\s+(गा(?:ड़|ड़|ड)ी|ट्रक)\\s+\\S+\\s+(टन|चक्क\\S*|फ़ीट|फ़ीट|फीट)", re.I)
+
+    @classmethod
+    def _says_his_truck(cls, low: str) -> bool:
+        return bool(cls.HIS_TRUCK.search(low)) and "?" not in low and not re.search(r"कितन|कौन\s*स|kitn|kaun\s*s", low)
 
     def _truck_question(self) -> str:
         """The question the owner answers before a yes: what the load asks for (its own sizes, else the company's)."""

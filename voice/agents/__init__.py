@@ -8,15 +8,25 @@ Shared by every agent (not repeated here): the LLM and the pricing rules (truckm
 and the voice plumbing (voice/agent/: ears, mouth, turn-taking, call tracker, dialler).
 
 Which agent calls: the request says (item["agent"]), else the TRUCKMATCH_AGENT setting, else "tezzmax".
+Only the agents switched on may call: TRUCKMATCH_AGENTS_ON (comma list), default "tezzmax" only. An agent that is
+switched off is never used: TezzMax makes the call (and the log says so). RR is off for now.
 To add an agent: copy voice/agents/rr/ to a new folder and register it in AGENTS below.
 """
 from __future__ import annotations
 
 import importlib
+import logging
 import os
 from dataclasses import dataclass
 
 DEFAULT = "tezzmax"
+ON_BY_DEFAULT = "tezzmax"          # RR is switched off for now: set TRUCKMATCH_AGENTS_ON=tezzmax,rr to let it call
+log = logging.getLogger("truckmatch.agents")
+
+
+def switched_on() -> set[str]:
+    """The agents allowed to call now."""
+    return {a.strip().lower() for a in os.environ.get("TRUCKMATCH_AGENTS_ON", ON_BY_DEFAULT).split(",") if a.strip()} | {DEFAULT}
 
 
 @dataclass(frozen=True)
@@ -55,6 +65,9 @@ def get_agent(name: str | None = None) -> Agent:
     name = (name or os.environ.get("TRUCKMATCH_AGENT") or DEFAULT).strip().lower()
     if name not in AGENTS:
         raise ValueError(f"unknown call agent {name!r}; the agents are: {', '.join(AGENTS)}")
+    if name not in switched_on():
+        log.warning("the %s is switched off: the %s makes this call", AGENTS[name].title, AGENTS[DEFAULT].title)
+        return AGENTS[DEFAULT]
     return AGENTS[name]
 
 

@@ -15,6 +15,7 @@ class FakeLLM:
 
     def __init__(self, real, decision, delay=0.0):
         self.speak, self.decision, self.delay, self.asked = real.speak, decision, delay, []
+        self.voice = real.voice                      # the agent's spoken lines (voice/agents/<agent>/script.py)
 
     def understand(self, text, kind, timeout=None):
         self.asked.append(text)

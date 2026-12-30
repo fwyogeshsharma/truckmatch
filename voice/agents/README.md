@@ -13,6 +13,8 @@ database. What differs is **what each one says and how its call goes**, kept in 
 call tracker, dialler).
 
 **Which agent calls:** the request's `agent`, else the `TRUCKMATCH_AGENT` setting (on the server), else `tezzmax`.
+**Only TezzMax is switched on for now.** An agent that is off is never used: TezzMax makes the call. To let RR call,
+set `TRUCKMATCH_AGENTS_ON=tezzmax,rr` on the server.
 The database keeps it in `calls.agent`, so a call can be traced to the agent that made it.
 
 **Change what RR says:** add or edit a line in `rr/script.py`. **Change how an RR call goes:** override the method in

@@ -11,6 +11,33 @@ LOAD = {"load_id": "AG1", "shipper_id": "S1", "shipper_name": "Ravi", "phone": "
         "pickup_date": (date.today() + timedelta(days=2)).isoformat(), "company": "Berger", "material": "paint"}
 
 
+@pytest.fixture(autouse=True)
+def _rr_switched_on(request, monkeypatch):
+    """RR is off in the app for now; these tests check how it works once switched on (except the one about off)."""
+    if "switched_off" not in request.node.name:
+        monkeypatch.setenv("TRUCKMATCH_AGENTS_ON", "tezzmax,rr")
+
+
+def test_rr_is_switched_off_for_now_and_tezzmax_makes_every_call(monkeypatch):
+    import asyncio
+    from truckmatch import api
+    from voice.agents.tezzmax.brain import TezzMaxBrain
+    monkeypatch.delenv("TRUCKMATCH_AGENTS_ON", raising=False)
+    assert get_agent("rr").name == "tezzmax" and get_agent().name == "tezzmax"
+    monkeypatch.setenv("TRUCKMATCH_AGENT", "rr")                                       # even the server setting
+    assert get_agent().name == "tezzmax"
+    co, text = _opening("rr")
+    assert "तेज़ सेतु" in text and "रोलिंग रेडियस" not in text and co.agent == "tezzmax"
+    co.agent = "rr"                                                                     # a call set up before the switch
+    assert brain_for(co) is TezzMaxBrain
+    q = CallQueue()
+    monkeypatch.setattr(api, "call_queue", q)
+    q.put([{"number": "+919811100009", "load": LOAD, "stage": "call", "agent": "rr"}], requester="+919800000001#t1")
+    assert asyncio.run(api.next_call())["agent"] == "tezzmax"
+    with pytest.raises(ValueError):
+        get_agent("nobody")
+
+
 def _opening(agent, stage="call"):
     co, tid = build_deal(LOAD, "+919811100001", agent=agent, stage=stage)
     return co, " ".join(m.text for m in co.outbox)
