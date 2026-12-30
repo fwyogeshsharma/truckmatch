@@ -16,6 +16,8 @@ def build_deal(load: dict, number: str, name: str = "", truck_no: str = "", stag
     """(Coordinator, truck_id) with the opening offer for this load waiting in the outbox, for one owner.
     stage "book" is the second call: no offer; the opening is the company's terms, read in parts (see companies.py).
     script: the agent's own spoken lines (llm.voice_for); agent: its name, kept on the Coordinator for the brain."""
+    if stage == "checkin":                      # the check-in call is the RR agent's job: never a price offer to a booked driver
+        raise ValueError("only the RR agent makes check-in calls (is it switched on? TRUCKMATCH_AGENTS_ON=tezzmax,rr)")
     L = Load(**{**load, "pickup_date": date.fromisoformat(load["pickup_date"])})
     truck = Truck("T1", "O1", name or "Sir", number, truck_no or "-",
                   L.truck_type, max(L.weight_tonnes, 1), L.origin, L.pickup_date, [L.destination])

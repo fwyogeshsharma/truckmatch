@@ -82,3 +82,7 @@ One row for each load posted for this company, written when the company was set 
 | 2026-12-28 | L-110765d6 | Lucknow → Kanpur | 12 t | open body | paint | 28 Dec 2026 | aman |
 | 2026-12-28 | L-1e9d1fb6 | Lucknow → Kanpur | 12 t | open body | general | 28 Dec 2026 | aman |
 | 2026-12-28 | LX-0093 | Pune → Chennai | 25 t | open body | paint | 28 Dec 2026 | Ravi |
+| 2026-12-30 | L-0545b751 | Mumbai → Delhi | 12 t | container | general | 31 Dec 2026 | Dhruv Khandal |
+| 2026-12-30 | L-61efb90c | Lucknow → Delhi | 12 t | open body | general | 30 Dec 2026 | Dhruv Khandal |
+| 2026-12-30 | L-c5e77a02 | Lucknow → Kanpur | 12 t | open body | general | 30 Dec 2026 | Dhruv Khandal |
+| 2026-12-30 | L-d1d0f47e | Lucknow → Kanpur | 12 t | open body | general | 30 Dec 2026 | Dhruv Khandal |

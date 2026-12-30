@@ -173,6 +173,27 @@ CREATE TABLE IF NOT EXISTS chats (
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;        -- cleared in the app: still kept here
 CREATE INDEX IF NOT EXISTS chats_user ON chats (phone, updated_at DESC);
 
+-- the RR agent's check-in call for a confirmed booking: when to phone, what the driver said, where that is on the map
+CREATE TABLE IF NOT EXISTS checkins (
+    id          BIGSERIAL PRIMARY KEY,
+    load_id     TEXT NOT NULL,
+    number      TEXT NOT NULL,
+    token       TEXT NOT NULL UNIQUE,            -- the map page's address: not guessable
+    chat_key    TEXT NOT NULL DEFAULT '',        -- the chat that asked for the booking: gets the result
+    due_at      TIMESTAMPTZ NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'scheduled',   -- scheduled | queued | done | no_location | failed
+    load        JSONB,                           -- the load, as the call needs it
+    trip        JSONB,                           -- the road from loading to unloading (points, km, hours)
+    place_said  TEXT NOT NULL DEFAULT '',
+    here        JSONB,                           -- the place found: latitude, longitude, km done and left
+    remaining   JSONB,                           -- the road from there to the unloading point
+    call_row    BIGINT,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    done_at     TIMESTAMPTZ,
+    UNIQUE (load_id, number)
+);
+CREATE INDEX IF NOT EXISTS checkins_due ON checkins (status, due_at);
+
 CREATE OR REPLACE VIEW bookings AS
 SELECT c.id AS call_row, c.ended_at AS booked_at, c.number AS truck_owner_number, c.stage, l.load_id, l.company,
        l.origin, l.destination, l.weight_tonnes, l.truck_size, l.truck_wheels, l.truck_feet, l.material,
@@ -454,6 +475,49 @@ def _call_finished(db_id, number, result, booked, price, big_truck, duration, ca
         _run("""UPDATE loads SET state='booked', agreed_price_inr=COALESCE(%s, agreed_price_inr),
                 price_per_ton=COALESCE(%s, price_per_ton), booked_number=%s, booked_at=now() WHERE load_id=%s""",
              (price, per_ton, number, load["load_id"]))
+
+
+# ------------------------------------------------------------------ the RR agent's check-in calls
+def checkin_add(load_id: str, number: str, token: str, chat_key: str, due_at, load: dict, trip: dict) -> bool:
+    """A confirmed booking's check-in call, scheduled. False if this booking already has one."""
+    import json
+    row = _run("""INSERT INTO checkins (load_id, number, token, chat_key, due_at, load, trip) VALUES (%s,%s,%s,%s,%s,%s,%s)
+                  ON CONFLICT (load_id, number) DO NOTHING RETURNING id""",
+               (load_id, number, token, chat_key, due_at, json.dumps(load, default=str), json.dumps(trip)), "one")
+    return bool(row)
+
+
+def checkins_due(max_late_hours: float = 6) -> list[dict]:
+    """Scheduled check-ins whose time has come, and is not more than `max_late_hours` past (an old one is never dialled late)."""
+    return _run("""SELECT id, load_id, number, chat_key, load, trip, token, due_at FROM checkins
+                   WHERE status='scheduled' AND due_at <= now() AND due_at > now() - make_interval(hours => %s)
+                   ORDER BY due_at""", (max_late_hours,), "all") or []
+
+
+def checkin_mark(checkin_id: int, status: str) -> None:
+    _run("UPDATE checkins SET status=%s WHERE id=%s", (status, checkin_id))
+
+
+def checkin_for_call(load_id: str, number: str) -> dict | None:
+    return _run("SELECT * FROM checkins WHERE load_id=%s AND number=%s", (load_id, number), "one")
+
+
+def checkin_by_token(token: str) -> dict | None:
+    return _run("SELECT * FROM checkins WHERE token=%s", (token,), "one")
+
+
+def checkin_result(checkin_id: int, status: str, place_said: str, here: dict | None, remaining: list | None) -> None:
+    import json
+    _run("""UPDATE checkins SET status=%s, place_said=%s, here=%s, remaining=%s, done_at=now() WHERE id=%s""",
+         (status, place_said, json.dumps(here) if here else None, json.dumps(remaining) if remaining else None, checkin_id))
+
+
+def checkins_of(chat_phone_digits: str) -> list[dict]:
+    """The check-ins asked for from this login's chats, newest first (no road points: they are long)."""
+    return _run("""SELECT id, load_id, number, due_at, status, place_said, here, token,
+                   (trip->>'from') AS origin, (trip->>'to') AS destination, (trip->>'km') AS km, (trip->>'hours') AS hours
+                   FROM checkins WHERE regexp_replace(split_part(chat_key, '#', 1), '\\D', '', 'g') = %s
+                   ORDER BY due_at DESC LIMIT 100""", (chat_phone_digits,), "all") or []
 
 
 def _ukey(phone: str) -> str:

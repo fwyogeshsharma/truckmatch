@@ -231,3 +231,117 @@ def test_chats_saved_as_files_before_the_database_are_copied_in_once(pg, tmp_pat
     assert db.backfill_chats(tmp_path) == 0                                                        # not copied twice
     assert [m["text"] for m in db.chat_messages("919800000030", "old1")] == ["Delhi to Meerut 12 ton", "Quote ready"]
     assert db.user_chats("919800000030")[0]["title"] == "Delhi → Meerut"
+
+
+# ------------------------------------------------------------------ the RR agent's check-in calls
+ROUTE = {"from": "Pune", "to": "Chennai", "a": [18.52, 73.86], "b": [13.08, 80.27], "km": 1180.0, "hours": 29.5,
+         "points": [[18.52, 73.86], [15.0, 77.0], [13.08, 80.27]], "source": "road"}
+
+
+def test_a_check_in_is_stored_once_per_booking_and_found_when_due(pg):
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    L = _load("CK1").to_dict()
+    assert db.checkin_add("CK1", "+919811100010", "tok1", "+919800000001#t1", now - timedelta(minutes=5), L, ROUTE)
+    assert not db.checkin_add("CK1", "+919811100010", "tok2", "+919800000001#t1", now, L, ROUTE)        # the same booking: once
+    assert db.checkin_add("CK2", "+919811100011", "tok3", "+919800000001#t1", now + timedelta(hours=3), L, ROUTE)    # not yet due
+    assert db.checkin_add("CK3", "+919811100012", "tok4", "+919800000001#t1", now - timedelta(hours=9), L, ROUTE)    # 9 h late: dropped
+    due = db.checkins_due()
+    assert [d["number"] for d in due] == ["+919811100010"] and due[0]["load"]["load_id"] == "CK1" and due[0]["trip"]["km"] == 1180.0
+    db.checkin_mark(due[0]["id"], "queued")
+    assert db.checkins_due() == []                                                                  # dialled once, never twice
+
+
+def test_what_the_driver_said_and_the_place_found_are_kept_and_listed_for_the_user(pg):
+    from datetime import datetime, timezone
+    db.checkin_add("CK4", "+919811100013", "tok5", "+919800000001#t1", datetime.now(timezone.utc), _load("CK4").to_dict(), ROUTE)
+    row = db.checkin_for_call("CK4", "+919811100013")
+    here = {"found": True, "place": "Satara", "lat": 17.68, "lon": 74.0, "along_km": 250.0, "left_km": 930.0}
+    db.checkin_result(row["id"], "done", "main Satara ke paas hoon", here, [[17.68, 74.0], [13.08, 80.27]])
+    got = db.checkin_by_token("tok5")
+    assert got["status"] == "done" and got["place_said"] == "main Satara ke paas hoon" and got["here"]["lat"] == 17.68
+    mine = db.checkins_of("919800000001")
+    assert len(mine) == 1 and mine[0]["origin"] == "Pune" and mine[0]["here"]["place"] == "Satara"
+    assert db.checkins_of("919899999999") == []                                                     # another login sees none
+
+
+def test_a_confirmed_booking_schedules_the_rr_call_and_the_chat_is_told(pg, monkeypatch):
+    from truckmatch import trip
+    told = []
+
+    async def tell(phone, text, chat="main"): told.append(text)
+    monkeypatch.setattr(api, "_tell", tell)
+    monkeypatch.setattr(trip, "trip_route", lambda o, d: ROUTE)
+    item = {"number": "+919811100014", "load": {**_load("CK5").to_dict(), "pickup_date": date.today().isoformat()}, "stage": "book"}
+    asyncio.run(api._schedule_checkin(item, "+919800000001#t1"))
+    row = db.checkin_for_call("CK5", "+919811100014")
+    assert row["status"] == "scheduled" and row["trip"]["km"] == 1180.0
+    assert "1180 km" in told[0] and "RR agent will call +919811100014" in told[0] and "7 hours after loading" in told[0]
+    asyncio.run(api._schedule_checkin(item, "+919800000001#t1"))
+    assert len(told) == 1                                                                          # told once, scheduled once
+
+
+def test_a_short_trip_is_scheduled_twelve_hours_after_the_booking(pg, monkeypatch):
+    from datetime import datetime, timezone
+    from truckmatch import trip
+    told = []
+
+    async def tell(phone, text, chat="main"): told.append(text)
+    monkeypatch.setattr(api, "_tell", tell)
+    monkeypatch.setattr(trip, "trip_route", lambda o, d: {**ROUTE, "km": 90.0, "hours": 2.3})
+    item = {"number": "+919811100015", "load": {**_load("CK6").to_dict(), "pickup_date": date.today().isoformat()}, "stage": "book"}
+    asyncio.run(api._schedule_checkin(item, "+919800000001#t1"))
+    due = db.checkin_for_call("CK6", "+919811100015")["due_at"]
+    assert 11.9 < (due - datetime.now(timezone.utc)).total_seconds() / 3600 < 12.1
+    assert "under 5 hours: 12 hours after the booking" in told[0]
+
+
+def test_the_drivers_place_is_found_saved_and_sent_to_the_chat_with_the_map(pg, monkeypatch):
+    from datetime import datetime, timezone
+    from truckmatch import trip
+    told = []
+
+    async def tell(phone, text, chat="main"): told.append(text)
+    monkeypatch.setattr(api, "_tell", tell)
+    L = {**_load("CK7").to_dict(), "pickup_date": date.today().isoformat()}
+    db.checkin_add("CK7", "+919811100016", "tok7", "+919800000001#t1", datetime.now(timezone.utc), L, ROUTE)
+    monkeypatch.setattr(trip, "fetch", lambda url, params=None, timeout=12.0: (
+        [{"lat": "15.1", "lon": "77.1", "display_name": "Anantapur, Andhra Pradesh"}] if "search" in url else None))
+    r = api.CallResult(number="+919811100016", result="location told", place="Anantapur", place_said="main Anantapur ke paas")
+    asyncio.run(api._checkin_result({"load": L, "stage": "checkin"}, r, "+919800000001", "t1"))
+    assert "RR check-in" in told[0] and "Anantapur" in told[0] and "km left" in told[0] and "[[map:/trip/tok7/map]]" in told[0]
+    row = db.checkin_by_token("tok7")
+    assert row["status"] == "done" and row["here"]["on_route"] and row["remaining"]
+    page = api.trip_map("tok7")
+    assert "Anantapur" in page and "Pune" in page and "leaflet" in page
+    with pytest.raises(Exception):
+        api.trip_map("no-such-token")
+
+
+def test_a_driver_who_does_not_say_where_he_is_is_reported_and_nothing_is_drawn(pg, monkeypatch):
+    from datetime import datetime, timezone
+    told = []
+
+    async def tell(phone, text, chat="main"): told.append(text)
+    monkeypatch.setattr(api, "_tell", tell)
+    L = {**_load("CK8").to_dict(), "pickup_date": date.today().isoformat()}
+    db.checkin_add("CK8", "+919811100017", "tok8", "+919800000001#t1", datetime.now(timezone.utc), L, ROUTE)
+    asyncio.run(api._checkin_result({"load": L, "stage": "checkin"}, api.CallResult(number="+919811100017", result="location not told"),
+                                    "+919800000001", "t1"))
+    assert "did not say where he is" in told[0] and "[[map" not in told[0]
+    assert db.checkin_by_token("tok8")["status"] == "no_location"
+
+
+def test_checkins_are_queued_for_the_rr_agent_only_when_it_is_switched_on(pg, monkeypatch):
+    from datetime import datetime, timezone
+    q = CallQueue()
+    monkeypatch.setattr(api, "call_queue", q)
+    db.checkin_add("CK9", "+919811100018", "tok9", "+919800000001#t1", datetime.now(timezone.utc), _load("CK9").to_dict(), ROUTE)
+    row = db.checkins_due()[0]
+    monkeypatch.setenv("TRUCKMATCH_AGENTS_ON", "tezzmax")
+    assert asyncio.run(api._queue_checkin(row)) is False and len(q) == 0 and db.checkin_by_token("tok9")["status"] == "scheduled"
+    monkeypatch.setenv("TRUCKMATCH_AGENTS_ON", "tezzmax,rr")
+    assert asyncio.run(api._queue_checkin(row)) is True and len(q) == 1
+    item = q.take()
+    assert item["stage"] == "checkin" and item["agent"] == "rr" and item["number"] == "+919811100018"
+    assert db.checkin_by_token("tok9")["status"] == "queued"

@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 import os
 import math
 import re
@@ -32,7 +32,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Request, UploadFile, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from .agents import Coordinator, Message, opening_from_rate
@@ -49,7 +49,7 @@ from . import chat_record
 from .ingest import DATE_WORD, TYPE_GIVEN, WEIGHT, find_money, parse_weight, find_material, missing_for_load, normalise_truck_type, parse_date
 from .chat_answer import answer as chat_answer, is_question
 from .calls import CallQueue, book_command_of, call_numbers, command_of, listed_trucks, parse as parse_call
-from . import db
+from . import db, trip
 from .schemas import TRUCK_TYPES, Load
 from .ws import ConnectionManager
 
@@ -1455,6 +1455,8 @@ class CallResult(BaseModel):
     call_id: str = ""
     trace: dict = {}                                    # the whole conversation as the voice laptop recorded it
     late: bool = False                                  # a report that could not be sent at the time: only saved, nothing else
+    place: str = ""                                     # the check-in call: the place the driver named (cleaned)
+    place_said: str = ""                                # ... and exactly what he said
 
 
 @app.post("/call/result")
@@ -1475,6 +1477,12 @@ async def call_result(r: CallResult):
                      r.turns, item.get("load"), r.trace or None)
     phone, chat = _split(requester)
     stage = item.get("stage", "call")
+    if stage == "checkin":                              # the RR agent asked where the driver is: placed on the map
+        call_queue.finished(False)
+        await _checkin_result(item, r, phone, chat)
+        return {"ok": True}
+    if stage == "book" and r.booked and item.get("load"):   # a confirmed booking: the RR agent will phone the driver
+        asyncio.create_task(_schedule_checkin(item, requester))
     deal = co.deals.get((item.get("load") or {}).get("load_id") or "")
     call_queue.finished(False)                          # the next number may go; who else is still called is decided below
     if deal:                                            # what this owner said, then (all done) the best ones
@@ -1498,6 +1506,119 @@ async def call_result(r: CallResult):
         except (TypeError, ValueError, KeyError):
             await _tell(phone, f"A {r.big_truck} ton truck came up on the call with {r.number}. The field executive team is updated.", chat)
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ the RR agent: check-in calls to confirmed bookings
+CHECKINS_ON = os.environ.get("TRUCKMATCH_CHECKINS", "off").strip().lower() == "on"     # phones drivers by itself when due
+
+
+def _map_line(token: str) -> str:
+    return f"[[map:/trip/{token}/map]]"                 # the app draws the map page here
+
+
+async def _schedule_checkin(item: dict, requester: str) -> None:
+    """The terms call booked the load: the road from loading to unloading is worked out and the RR agent's call is set for
+    7 hours after loading (a trip under 5 hours: 12 hours after the booking)."""
+    import secrets
+    phone, chat = _split(requester)
+    load = item["load"]
+    try:
+        route = await asyncio.to_thread(trip.trip_route, load["origin"], load["destination"])
+    except ValueError as e:
+        await _tell(phone, f"The RR check-in call for {item['number']} is not set: {e}. Send the place as a city name.", chat)
+        return
+    due = trip.checkin_at(datetime.now(timezone.utc), date.fromisoformat(load["pickup_date"]), route["hours"])
+    added = await asyncio.to_thread(db.checkin_add, load["load_id"], item["number"], secrets.token_urlsafe(12), requester, due,
+                                    load, route)
+    if not added:
+        return
+    when = due.astimezone(trip.IST).strftime("%d %b, %I:%M %p")
+    why = (f"the trip is under {trip.SHORT_TRIP_H} hours: 12 hours after the booking" if route["hours"] < trip.SHORT_TRIP_H
+           else f"{trip.CHECKIN_AFTER_LOADING_H} hours after loading")
+    note = "" if route["source"] == "road" else " (distance is an estimate: the road service did not answer)"
+    await _tell(phone, f"{route['from']} → {route['to']}: {route['km']:.0f} km, about {route['hours']:.0f} hours by truck{note}. "
+                       f"The RR agent will call {item['number']} on {when} ({why}) and ask where he is.", chat)
+
+
+async def _checkin_result(item: dict, r: CallResult, phone: str, chat: str) -> None:
+    """The driver said where he is: found on the map, placed on the road, and the load provider sees it."""
+    load_id = (item.get("load") or {}).get("load_id") or ""
+    row = await asyncio.to_thread(db.checkin_for_call, load_id, r.number)
+    if not row:
+        await _tell(phone, f"{r.number}: check-in call ended ({r.result}).", chat)
+        return
+    route = row["trip"]
+    if not r.place:
+        await asyncio.to_thread(db.checkin_result, row["id"], "no_location", "", None, None)
+        await _tell(phone, f"{r.number} did not say where he is ({r.result}). The RR agent can call again.", chat)
+        return
+    here = await asyncio.to_thread(trip.locate, r.place, route)
+    remaining = await asyncio.to_thread(trip.remaining_road, here, route) if here.get("found") else None
+    await asyncio.to_thread(db.checkin_result, row["id"], "done" if here.get("found") else "no_location", r.place_said or r.place,
+                            here, remaining)
+    await _tell(phone, f"{r.number} (RR check-in): " + trip.summary_line(route, here) + "\n" + _map_line(row["token"]), chat)
+
+
+async def _queue_checkin(row: dict) -> bool:
+    """The check-in goes to the call queue, for the RR agent only. If RR is switched off nothing is queued: the call waits."""
+    from voice.agents import switched_on
+    if "rr" not in switched_on():
+        log.warning("check-in for %s not queued: the RR agent is switched off (TRUCKMATCH_AGENTS_ON=tezzmax,rr)", row["number"][-4:])
+        return False
+    call_queue.put([{"number": row["number"], "name": "", "truck_no": "", "load": row["load"], "stage": "checkin",
+                     "agent": "rr", "label": ""}], requester=row["chat_key"])
+    await asyncio.to_thread(db.checkin_mark, row["id"], "queued")
+    return True
+
+
+async def _checkin_loop() -> None:
+    """Every minute: the check-ins whose time has come go to the call queue (one that is more than 6 hours late is dropped)."""
+    while True:
+        await asyncio.sleep(60)
+        try:
+            for row in await asyncio.to_thread(db.checkins_due):
+                await _queue_checkin(row)
+        except Exception:
+            log.exception("check-in calls not queued")
+
+
+@app.on_event("startup")
+async def _start_checkins():
+    if CHECKINS_ON:
+        asyncio.create_task(_checkin_loop())
+        log.info("RR check-in calls: on (the drivers of confirmed bookings are phoned when due)")
+    else:
+        log.info("RR check-in calls: scheduled and listed, but not dialled by themselves (TRUCKMATCH_CHECKINS=on to dial)")
+
+
+@app.get("/trip/{token}/map", response_class=HTMLResponse)
+def trip_map(token: str):
+    """The road from loading to unloading, the driver's place and the road still to go. The address is the login."""
+    row = db.checkin_by_token(token)
+    if not row or not row.get("trip"):
+        raise HTTPException(404, "no such map")
+    t = row["trip"]
+    return trip.map_html(t, row.get("here"), row.get("remaining"), f"{t['from']} → {t['to']}")
+
+
+@app.get("/checkins")
+def my_checkins(request: Request):
+    """The RR check-in calls of the logged-in user's bookings: when, to whom, what the driver said, where that is."""
+    user = _logged_in(request)
+    return db.checkins_of("".join(c for c in user["phone"] if c.isdigit()))
+
+
+@app.post("/checkins/{checkin_id}/call-now")
+async def checkin_call_now(request: Request, checkin_id: int):
+    """Phones the driver of this check-in now (the one whose time has not come yet). Only the user who asked for the booking."""
+    user = _logged_in(request)
+    rows = [c for c in db.checkins_of("".join(ch for ch in user["phone"] if ch.isdigit())) if c["id"] == checkin_id]
+    if not rows:
+        raise HTTPException(404, "no such check-in")
+    row = db._run("SELECT id, number, chat_key, load FROM checkins WHERE id=%s", (checkin_id,), "one")
+    if not await _queue_checkin(row):
+        raise HTTPException(409, "the RR agent is switched off: start the backend with TRUCKMATCH_AGENTS_ON=tezzmax,rr")
+    return {"queued": rows[0]["number"]}
 
 
 # ------------------------------------------------------------------ what each owner said, and the best ones

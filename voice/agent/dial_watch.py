@@ -147,6 +147,7 @@ async def handle(a, number: str, ears: Ears, mouth: Mouth) -> dict:
             "asked": d.get("owner_last_ask"),                    # his own price, when he named one (not agreed)
             "noisy": bool(d.get("noisy")), "ignored_quiet_turns": int(d.get("ignored_quiet_turns") or 0),
             "duration_secs": d.get("duration_secs"), "call_id": str(d.get("call_id") or ""),
+            "place": d.get("place") or "", "place_said": d.get("place_said") or "",       # the check-in call: where he said he is
             "turns": _turns(d), "trace": _trace(d)}
 
 
