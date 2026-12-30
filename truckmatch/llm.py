@@ -367,6 +367,30 @@ class LLM:
             return None
         return found if found in _QUESTIONS else None
 
+    def match_term(self, text: str, terms: list[str]) -> str | None:
+        """Second call: which of the booking terms answers the owner's question? Returns "part:<n>" (0-based), "related"
+        (about this booking or the trip, but no term answers it), "unrelated", or None (no model / not sure). The model only
+        picks: the agent then says our own fixed words for that term."""
+        if not self.online or not terms:
+            return None
+        listed = "\n".join(f"  part:{i} - {t}" for i, t in enumerate(terms))
+        prompt = ("A truck owner in India is on a phone call confirming a freight booking. The agent read him these booking "
+                  f"terms:\n{listed}\nThe owner said this (Hindi, may be badly transcribed). Pick ONE answer:\n"
+                  "  part:<n> - that term answers his question\n"
+                  "  related - a question about this booking, the load, the truck, the trip or the payment that no term above answers\n"
+                  "  unrelated - nothing to do with the booking (weather, cricket, family, chit-chat)\n"
+                  f'Message: {text}\nAnswer as JSON: {{"answer": "..."}}')
+        try:
+            out = self._ask(prompt, as_json=True, timeout=CALL_TIMEOUT)
+            got = str(json.loads(re.search(r"\{.*\}", out, re.S).group(0)).get("answer", "")).strip().lower()
+        except Exception as e:                       # a call must carry on whatever the model does
+            log.warning("term matching failed: %s", e)
+            return None
+        m = re.fullmatch(r"part\s*:\s*(\d+)", got)
+        if m:
+            return f"part:{m.group(1)}" if int(m.group(1)) < len(terms) else None
+        return got if got in ("related", "unrelated") else None
+
     def chat_answer(self, question: str, data: str, history: list | None = None) -> str:
         """Answer a chat question from the user's own deal data (JSON text). "" if unsure or the model is off.
         Explains only: it has no price band and cannot change a deal. The caller checks every number in the reply."""

@@ -33,8 +33,12 @@ def build_deal(load: dict, number: str, name: str = "", truck_no: str = "", stag
         co._trace("owner_cap", cap=float(owner_cap), ceiling=deal.ceiling, rule="his last agreed price on this route is his ceiling")
     if stage == "book":
         groups = companies.second_call_groups(L.company)
+        sc = companies.rules(L.company).get("second_call", {})
         co.second_call = {"company": L.company, "groups": groups, "asks": companies.second_call_asks(L.company),
-                          "payment": companies.second_call_payment(L.company)}
+                          "payment": companies.second_call_payment(L.company), "where": sc.get("where_hi", ""),
+                          "terms_en": [" ".join(g["en"]) for g in sc.get("groups", [])],     # for the model to pick from
+                          "amounts": bool(sc.get("where_hi")),    # the terms say the amounts (Berger)
+                          "price": None}                          # agreed on the first call (dial_watch fills it in): told if he asks
         co.outbox = []
         facts = dict(origin=L.origin.title(), dest=L.destination.title(), company=L.company,
                      date=L.pickup_date.strftime("%d %b"))          # spoken as "तीस दिसंबर" (as on the first call)

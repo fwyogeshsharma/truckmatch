@@ -145,7 +145,11 @@ class TezzMaxBrain(FrameProcessor):
             await self._say(self.V["voice_go_on"], "owner: wait")
         elif intent == "repeat":
             await self._say(self._part_line(), f"owner didn't hear: part {self.part + 1} again")
-        elif self._asks_amount(text, intent):                      # an amount / the payment: said only because he asked
+        elif self._asks_rate(text):                                # the rate his booking was confirmed at
+            await self._say(self._rate_line(), f"second call: asked the booking rate (part {self.part + 1})")
+        elif self._asks_where(text):                               # where the shoes / helmet / plywood are found
+            await self._say(f"{self.second['where']} {self._back_q()}", f"second call: asked where to get it (part {self.part + 1})")
+        elif self._asks_amount(text, intent):                      # an amount / the payment: said again because he asked
             await self._say(self._ask_line(text), f"second call: asked about the amount / payment (part {self.part + 1})")
         elif decision == "accept":
             self.unclear = 0
@@ -171,15 +175,40 @@ class TezzMaxBrain(FrameProcessor):
             self.call_result = "terms not accepted: a person calls"
             await self._say(self.V["book_declined"], "owner said no to the terms")
             await self._hang_up(self.call_result)
-        else:                                                      # a question, or words we cannot follow
+        elif self.part >= 0 and (intent or self._is_question(text) or any(w in text.lower() for w in self.MORE_Q)):
+            await self._second_question(text)                      # a question: a term answers it / call our agent / unrelated
+        else:                                                      # words we cannot follow
             self.unclear += 1
             if self.unclear >= 2:
                 self.call_result = "terms: owner needs a person"
                 await self._say(self.V["end_human"], "second call: not understood twice")
                 await self._hang_up(self.call_result)
             else:
-                key = "book_tell" if intent else ("book_listen_again" if self.part < 0 else "open_yes_no")
-                await self._say(self.V[key], "second call: answer is a question / unclear")
+                await self._say(self.V["book_listen_again" if self.part < 0 else "open_yes_no"], "second call: unclear")
+
+    async def _second_question(self, text: str):
+        """A question the rules could not answer. The model only picks which term answers it (or related / unrelated);
+        the agent says our own words. No model, too slow or not sure: call our agent again."""
+        got = None
+        if self.co.llm.online and self.second.get("terms_en"):
+            try:
+                got = await asyncio.wait_for(asyncio.to_thread(self.co.llm.match_term, text, self.second["terms_en"]),
+                                             cfg.LLM_WAIT_SECS + 1)
+            except asyncio.TimeoutError:
+                got = None
+        groups = self.second["groups"]
+        if got and got.startswith("part:") and int(got[5:]) < len(groups):
+            await self._say(f"{groups[int(got[5:])]} {self._back_q()}", f"second call: question answered by term {got} (LLM picked)")
+        elif got == "unrelated":
+            self.unclear += 1                                      # chit-chat twice: a person calls him
+            if self.unclear >= 2:
+                self.call_result = "terms: owner needs a person"
+                await self._say(self.V["end_human"], "second call: unrelated twice")
+                await self._hang_up(self.call_result)
+            else:
+                await self._say(f"{self.V['book_unrelated']} {self._back_q()}", "second call: unrelated question (LLM)")
+        else:                                                      # related, or nobody could tell
+            await self._say(f"{self.V['book_tell']} {self._back_q()}", f"second call: question for our agent ({got or 'no model'})")
 
     @staticmethod
     def _clear_no(text: str) -> bool:
@@ -192,21 +221,74 @@ class TezzMaxBrain(FrameProcessor):
                     "पैसे", "पैसा", "चार्ज", "रेट", "रकम"]
     PAY_WORDS = ["payment", "पेमेंट", "भुगतान", "paisa kaise", "paise kaise", "पैसे कैसे", "पैसा कैसे", "कैसे मिलेगा", "कब मिलेगा"]
 
+    # what the owner names -> the word for it in the terms read to him
+    ITEMS = [(("मुंशि", "munshi"), "मुंशियाना"), (("प्लाई", "प्लाइ", "ply"), "प्लाईवुड"),
+             (("शूज", "shoe", "जूत", "joot"), "शूज़"), (("हेलमेट", "helmet", "कैप", "cap", "टोपी"), "हेलमेट"),
+             (("डाला", "डाले", "dala", "daala"), "डाला"), (("हॉल्ट", "होल्ट", "हाल्ट", "halt"), "हॉल्टिंग"),
+             (("तिरपाल", "त्रिपाल", "tirpal", "tarpal"), "तिरपाल")]
+    RATE_WORDS = ["रेट", "rate", "भाड़ा", "भाड़ा", "भाडा", "किराया", "kiraya", "bhada", "bhaada", "कितने में", "कितने मे",
+                  "kitne me", "कितने रुपये में", "कितने का", "कितने पे", "कितने पर"]
+    WHERE_WORDS = ["कहाँ मिल", "कहां मिल", "कहा मिल", "kahan mil", "kaha mil", "कहाँ से", "कहां से", "कहा से", "kahan se",
+                   "kaha se", "कहाँ खरीद", "कहां खरीद", "कहाँ ख़रीद", "कहां ख़रीद"]
+
+    MORE_Q = ("कैसा", "कैसी", "कैसे", "क्यों", "kaisa", "kaise", "kyon", "kyu")   # second call: these are questions too
+
+    def _item(self, low: str) -> str | None:
+        return next((word for said, word in self.ITEMS if any(w in low for w in said)), None)
+
+    def _back_q(self) -> str:
+        """After an answer: back to the open question (listen? / this part ok? / the final yes)."""
+        if self.part < 0:
+            return self.V["book_listen_q"]
+        return self.V["book_ok" if self.part < len(self.second["groups"]) else "book_final_plain"]
+
+    def _asks_rate(self, text: str) -> bool:
+        low = (text or "").lower()
+        return any(w in low for w in self.RATE_WORDS) and not self._item(low) and not any(w in low for w in self.PAY_WORDS)
+
+    def _rate_line(self) -> str:
+        """The rate agreed on the first call (told only because he asked); not known here: call our agent again."""
+        from truckmatch.hindi import amount_to_hindi_words
+        price = self.second.get("price")
+        if not price:
+            return self.V["book_rate_agent"]
+        return f"{self.V['book_rate_told'].format(amount=amount_to_hindi_words(price))} {self._back_q()}"
+
+    def _asks_where(self, text: str) -> bool:
+        low = (text or "").lower()
+        return bool(self.second.get("where")) and any(w in low for w in self.WHERE_WORDS)
+
     def _asks_amount(self, text: str, intent) -> bool:
         low = (text or "").lower()
+        if self._item(low) and any(w in low for w in self.AMOUNT_WORDS):
+            return True                                            # "मुंशियाना कितना है": any time
         if self.part < 0 or self.part >= len(self.second["groups"]):
             return False
         if any(w in low for w in companies.DURATION_WORDS + ["घंटे", "ghante", "kab", "कब"]) and not any(
                 w in low for w in self.PAY_WORDS):
             return False                                           # "कितने दिन लगेंगे": a time, not an amount
-        return (any(w in low for w in self.PAY_WORDS) and bool(self.second.get("payment"))) or \
-               any(w in low for w in self.AMOUNT_WORDS)
+        return (any(w in low for w in self.PAY_WORDS) and bool(self.second.get("payment"))) or self._money(low)
+
+    MONEY_WORDS = ["रुपये", "रुपए", "पैसे", "पैसा", "चार्ज", "charge", "रेट", "rate", "रकम", "amount", "how much", "paise", "paisa"]
+    HOW_MUCH = re.compile(r"(कितन\S*|kitn\S*)\s*(\S+\s+)?(देन|दें|dena|मिलेग|milega|लगेग|lagega|लेग|lega)")
+
+    def _money(self, low: str) -> bool:
+        """A question about money: money words, or "कितना देना / मिलेगा / लगेगा" ("कितने बजे" is not)."""
+        return any(w in low for w in self.MONEY_WORDS) or bool(self.HOW_MUCH.search(low))
 
     def _ask_line(self, text: str) -> str:
-        """How the payment is made, or (any amount: a rate is never said on a call) call our agent again; then the open question."""
+        """How the payment is made; the amount he named, as read in the terms; else this part again (it has the amounts),
+        or (a company whose terms carry no amounts) call our agent again."""
         low = (text or "").lower()
         if any(w in low for w in self.PAY_WORDS) and self.second.get("payment"):
-            return f"{self.second['payment']} {self.V['book_ok']}"
+            return f"{self.second['payment']} {self._back_q()}"
+        if self.second.get("amounts"):
+            word = self._item(low)
+            said = [x.strip() for g in self.second["groups"] for x in g.split("।") if word and word in x]
+            if said:
+                return "। ".join(said) + "। " + self._back_q()
+            if 0 <= self.part < len(self.second["groups"]):
+                return self._part_line()
         return self.V["book_rate_agent"]
 
     async def _truck_step(self, text: str, decision: str, reading: dict) -> bool:

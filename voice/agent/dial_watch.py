@@ -184,6 +184,8 @@ async def one_number(a, request: dict, ears: Ears, mouth: Mouth):
                            request.get("stage", "call"), (request.get("owner_cap") or {}).get("amount"),
                            request.get("agent"))
                   if request.get("load") else None)
+        if a.deal and getattr(a.deal[0], "second_call", None) is not None and request.get("price"):
+            a.deal[0].second_call["price"] = request["price"]      # the rate agreed on the first call: told if he asks
         await sim_call.prepare(ears, mouth, a.deal)
         if a.dial_at:
             await asyncio.sleep(max(0.0, a.dial_at - time.monotonic()))

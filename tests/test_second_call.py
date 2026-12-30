@@ -40,25 +40,26 @@ def test_a_booked_first_call_does_not_cancel_the_waiting_booking_calls():
 def test_the_call_first_says_how_many_terms_and_asks_if_the_owner_wants_to_listen():
     co, tid = build_deal(LOAD, "+919811111111", "Ramesh", stage="book")
     groups, asks = companies.second_call_groups("Berger"), companies.second_call_asks("Berger")
-    assert len(groups) == 6 and co.second_call["groups"] == groups and co.second_call["asks"] == asks
+    assert len(groups) == 7 and co.second_call["groups"] == groups and co.second_call["asks"] == asks
     lines = [m.text for m in co.outbox]
     assert len(lines) == 1 and "Berger" not in lines[0] and "पुणे से चेन्नई" in lines[0]
-    assert "छह शर्तें और सावधानियाँ" in lines[0] and "सुनना चाहेंगे" in lines[0]
+    assert "सात शर्तें और सावधानियाँ" in lines[0] and "सुनना चाहेंगे" in lines[0]
     assert all(m.to == "+919811111111" and m.role == "carrier" for m in co.outbox)
     assert "₹" not in lines[0] and "रुपये" not in lines[0]
 
 
-def test_no_payment_and_no_amount_is_said_while_the_terms_are_read():
-    said = "".join(companies.second_call_groups("Berger"))
-    for no in ("रुपये", "₹", "प्रतिशत", "पेमेंट", "तीन सौ", "सौ ", "हज़ार", "पाँच सौ", "बारह सौ"):
-        assert no not in said, no
-    for must in ("मुंशियाना", "सेफ़्टी शूज़", "डाला चार्ज", "डिजिलॉकर", "नशा", "हॉल्टिंग चार्ज", "स्टॉपर", "तिरपाल", "पेनल्टी"):
+def test_the_amounts_and_the_payment_are_read_with_the_terms():
+    """Decided 2026-12-30: the Berger terms say the amounts; the payment is the last part; the booking company's agent, not RR."""
+    groups = companies.second_call_groups("Berger")
+    said = "".join(groups)
+    for must in ("तीन सौ रुपये मुंशियाना", "किराए पर भी", "लोकल दुकानों", "सौ रुपये के सेफ़्टी शूज़", "सौ रुपये का सेफ़्टी हेलमेट",
+                 "लोडिंग के आख़िर में लेबर पाँच सौ रुपये डाला चार्ज", "पैन कार्ड और कैंसल चेक", "बुकिंग कंपनी का एजेंट इसकी जाँच",
+                 "बारह सौ रुपये हॉल्टिंग", "पाँच हज़ार रुपये पेनल्टी", "स्टॉपर", "डिजिलॉकर"):
         assert must in said, must
-    asks = "".join(companies.second_call_asks("Berger"))                       # said only if the owner asks
-    for must in ("तीन सौ", "दो सौ पचहत्तर", "दो सौ पचास", "सौ रुपये के", "पाँच सौ", "बारह सौ", "पाँच हज़ार", "मालिक को मिलेंगे"):
-        assert must in asks, must
+    assert "रोलिंग रेडियस" not in said and "फ़ील्ड एक्ज़ीक्यूटिव" not in said
+    assert "अस्सी प्रतिशत एडवांस" in groups[-1] and "डैमेज रिपोर्ट" in groups[-1] and "दस से पंद्रह दिन" in groups[-1]
     pay = companies.second_call_payment("Berger")
-    assert "अस्सी प्रतिशत लोडिंग के बाद" in pay and "बीस प्रतिशत पीओडी मिलने के बाद" in pay
+    assert "अस्सी प्रतिशत एडवांस" in pay and "पीओडी और डैमेज रिपोर्ट" in pay and "और दिन लग सकते हैं" in pay
     assert "प्रतिशत" not in "".join(companies.second_call_groups("Raydean"))
 
 
@@ -76,9 +77,9 @@ def test_the_first_call_is_unchanged():
 
 def test_the_md_has_the_second_call_terms_the_brief_and_what_to_confirm():
     text = companies.ensure_md("Berger").read_text(encoding="utf-8")
-    for must in ("## Second call", "book <number>", "munshiyana", "₹300", "₹25", "₹275", "₹250 each", "daala charge", "80% after loading",
-                 "₹1200", "₹5000", "stopper", "300 rs givein by the truck driver", "tirpal 5000 penelty", "### Second call: to confirm",
-                 "₹200 per plywood goes to the owner", "Who pays the ₹500 daala", "wants to listen"):
+    for must in ("## Second call", "book <number>", "munshiyana, ₹300", "₹250 each", "Daala charge ₹500", "80% advance",
+                 "₹1200", "₹5000", "stopper", "300 rs givein by the truck driver", "tirpal 5000 penelty", "PAN card",
+                 "₹200 per plywood goes to the owner", "booking company's agent", "wants to listen"):
         assert must in text, must
     assert "## Load requirements log" in text
     assert "## Second call" not in companies.ensure_md("Bajrang Wire").read_text(encoding="utf-8")
@@ -108,38 +109,36 @@ def test_raydean_second_call_tells_the_owner_loading_and_unloading_can_take_2_to
     assert "## Second call" in text and "Loading and unloading can take 2 to 4 days." in text
 
 
-def test_an_amount_asked_on_the_second_call_sends_the_owner_to_our_agent():
-    """No rate is said on a call: the owner has our agent's number from the first round, so he is asked to call him."""
-    from voice.agent.brain import TruckMatchBrain
-    from voice.agent.trace import CallTrace
+def test_on_the_second_call_the_owner_is_told_amounts_the_booking_rate_and_where_to_buy():
     from truckmatch.llm import T
-    co, tid = build_deal(LOAD, "+919811111111", stage="book")
-    b = TruckMatchBrain(co, tid, CallTrace("test", {}))
-    said = []
-
-    async def say(text, why=""):
-        said.append(text)
-
-    async def hang(reason):
-        b.ending = True
-    b._say, b._hang_up = say, hang
-    b._drain_mine()
-
-    async def run(lines):
-        for t in lines:
-            await b._on_owner(t)
-    asyncio.run(run(["हाँ सुनाइए", "मुंशियाना कितना देना होगा", "प्लाईवुड कितने का है", "कितने दिन लगेंगे"]))
-    assert said[1] == said[2] == T["voice"]["book_rate_agent"] and "दोबारा कॉल" in said[1]
-    assert all("रुपये" not in s and "सौ" not in s for s in said)
-    assert said[3] != T["voice"]["book_rate_agent"]                     # a time, not an amount
-    assert "दोबारा कॉल" in T["voice"]["book_tell"]
+    b, said, why = _second(["हाँ सुनाइए", "मुंशियाना कितना देना होगा", "सेफ्टी शूज कहाँ मिलेंगे", "कैप कहां से लेना है",
+                            "डाला चार्ज कितना है", "मेरी बुकिंग कितने में हुई है", "भाई गाड़ी का बीमा कौन करेगा"], price=27400)
+    assert said[1].startswith("ड्राइवर को बुकिंग कंपनी के एजेंट को तीन सौ रुपये मुंशियाना") and "प्लाईवुड" not in said[1]
+    assert "लोकल दुकानों" in said[2] and said[2] == said[3]                          # a cap is the helmet
+    assert said[4].startswith("लोडिंग के आख़िर में लेबर पाँच सौ रुपये डाला चार्ज")
+    assert said[5].startswith("आपकी बुकिंग सत्ताईस हज़ार चार सौ रुपये में कन्फ़र्म हुई है")
+    assert said[6].startswith(T["voice"]["book_tell"]) and "दोबारा कॉल" in said[6] and "पुष्टि" in said[6]
+    assert b.part == 0 and not b.accepted                                         # questions do not move the terms on
+    b, said, why = _second(["हाँ सुनाइए", "आज मौसम कैसा है"])                      # an unrelated question: call our agent
+    assert said[-1].startswith(T["voice"]["book_tell"])
+    b, said, why = _second(["रेट क्या है"])                                        # the rate is not known here
+    assert said[-1] == T["voice"]["book_rate_agent"]
+    b, said, why = _second(["हाँ सुनाइए", "कितने दिन लगेंगे"])
+    assert said[-1] != T["voice"]["book_rate_agent"]                              # a time, not an amount
 
 
+def test_a_booking_call_carries_the_rate_the_owner_agreed():
+    q = CallQueue()
+    item = {"number": "+919811111111", "load": LOAD, "stage": "book", "price": 27400}
+    q.put([item], requester="u")
+    assert q.take()["price"] == 27400
 
-def _second(lines):
+
+def _second(lines, price=None):
     from voice.agent.brain import TruckMatchBrain
     from voice.agent.trace import CallTrace
     co, tid = build_deal(LOAD, "+919811111111", stage="book")
+    co.second_call["price"] = price
     b = TruckMatchBrain(co, tid, CallTrace("test", {}))
     said, why = [], []
 
@@ -173,13 +172,70 @@ def test_the_terms_are_skipped_only_on_a_short_clear_no():
 def test_the_second_call_starts_with_route_date_and_booking_being_confirmed_no_price():
     from datetime import date
     from truckmatch.schemas import Load
-    for comp, size, n in (("Berger", "25 ton", "छह शर्तें"), ("Raydean", "20 feet", "एक शर्त"), ("Bajrang Wire", "25 ton", "")):
+    for comp, size, n in (("Berger", "25 ton", "सात शर्तें"), ("Raydean", "20 feet", "एक शर्त"), ("Bajrang Wire", "25 ton", "")):
         L = Load("L1", "S1", "Ravi", "+919999000111", "lucknow", "kanpur", 12, "open_body", date(2026, 12, 30),
                  material="paint", company=comp, truck_size=size, budget_inr=40580)
         d = L.to_dict()
         d["pickup_date"] = L.pickup_date.isoformat()
         co, tid = build_deal(d, "+919811111111", stage="book")
         first = co.outbox[0].text
-        assert "लखनऊ से कानपुर, तीस दिसंबर की लोडिंग के लिए आपकी बुकिंग कन्फ़र्म हो रही है" in first, first
+        assert "लखनऊ से कानपुर, तीस दिसंबर की लोडिंग के लिए आपकी बुकिंग कन्फ़र्म हो गई है" in first, first
         assert "रुपये" not in first and "हज़ार" not in first                 # no price on the second call
         assert (n in first) if n else "बुकिंग पक्की कर दें?" in first         # each company's own terms
+
+
+def _second_with_model(lines, answer):
+    """The second call with a stand-in model that picks `answer` for every question."""
+    from voice.agent.brain import TruckMatchBrain
+    from voice.agent.trace import CallTrace
+    co, tid = build_deal(LOAD, "+919811111111", stage="book")
+    co.second_call["price"] = None
+    asked = []
+
+    class Model:
+        online, local = True, True
+
+        def match_term(self, text, terms):
+            asked.append((text, len(terms)))
+            if answer == "down":
+                raise TimeoutError
+            return answer
+    co.llm.__class__ = type("M", (co.llm.__class__,), {"online": True, "match_term": Model.match_term})
+    b = TruckMatchBrain(co, tid, CallTrace("test", {}))
+    said = []
+
+    async def say(text, w=""):
+        said.append(text)
+
+    async def hang(reason):
+        b.ending = True
+    b._say, b._hang_up = say, hang
+    b._drain_mine()
+
+    async def run():
+        for t in lines:
+            await b._on_owner(t)
+    asyncio.run(run())
+    return b, said, asked
+
+
+def test_a_question_the_model_matches_to_a_term_gets_that_terms_own_words():
+    from truckmatch.llm import T
+    groups = companies.second_call_groups("Berger")
+    b, said, asked = _second_with_model(["हाँ सुनाइए", "गाड़ी का बीमा कौन देखेगा"], "part:2")
+    assert asked and asked[0][1] == 7
+    assert said[-1].startswith(groups[2]) and said[-1].endswith(T["voice"]["book_ok"]) and b.part == 0
+
+
+def test_an_unrelated_question_is_told_so_and_a_related_one_goes_to_our_agent():
+    from truckmatch.llm import T
+    b, said, _ = _second_with_model(["हाँ सुनाइए", "आज मौसम कैसा है"], "unrelated")
+    assert said[-1].startswith(T["voice"]["book_unrelated"]) and "एजेंट" not in said[-1] and not b.ending
+    b, said, _ = _second_with_model(["हाँ सुनाइए", "आज मौसम कैसा है", "क्रिकेट कौन जीता"], "unrelated")
+    assert b.ending and b.call_result == "terms: owner needs a person"            # chit-chat twice: a person calls
+    b, said, _ = _second_with_model(["हाँ सुनाइए", "गाड़ी कितने बजे पहुँचानी है"], "related")
+    assert said[-1].startswith(T["voice"]["book_tell"]) and "दोबारा कॉल" in said[-1]
+    b, said, _ = _second_with_model(["हाँ सुनाइए", "गाड़ी कितने बजे पहुँचानी है"], "down")   # model down: our agent
+    assert said[-1].startswith(T["voice"]["book_tell"])
+    b, said, _ = _second_with_model(["हाँ सुनाइए", "गाड़ी कितने बजे पहुँचानी है"], "part:99")  # a part that is not there
+    assert said[-1].startswith(T["voice"]["book_tell"])

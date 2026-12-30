@@ -26,16 +26,17 @@ If found 30 ton truck in conversation with the truck owner then update our field
 
 ## Second call: the terms read before the booking is confirmed
 
-Typed as `book <number>` in the chat. The agent reads these in parts, asks "ठीक है?" after each part and a final yes at the end. Only a clear yes goes on; a no, or two answers it cannot follow, ends the call and a person calls. It starts by saying how many terms and precautions there are and asking if the owner wants to listen before booking; if not, it goes straight to the final yes. No payment and no amount is said while the terms are read; an amount is said only if the owner asks.
+Typed as `book <number>` in the chat. The agent reads these in parts, asks "ठीक है?" after each part and a final yes at the end. Only a clear yes goes on; a no, or two answers it cannot follow, ends the call and a person calls. It starts by saying how many terms and precautions there are and asking if the owner wants to listen before booking; if not, it goes straight to the final yes. The amounts are read with the terms; an owner who asks the rate his booking was confirmed at is told it; any other question: call our agent again.
 
-1. The driver gives the field executive the munshiyana. If the floor is damaged a flat platform is needed: 5-6 plywood, bought by the driver. Our agent will tell the rest about the plywood. _If asked: The munshiyana is ₹300 (₹25 for the field executive, ₹275 for Rolling Radius). Plywood is ₹250 each, and on return ₹200 per plywood goes to the owner._
-2. Safety shoes and a safety helmet must be bought. There is a daala charge during unloading. _If asked: Safety shoes ₹100, safety helmet ₹100, daala charge ₹500 during unloading._
-3. Original driving licence, RC and Aadhaar card, physical or DigiLocker. No photo, no photocopy. TDS certificate: a photo or a print, either is fine. The vehicle must be insured, the loan EMI paid properly (no defaulter), no document expired. No intoxication: the driver must not carry it and must not have taken it, and the Rolling Radius field executive checks.
-4. About 6 hours once inside the factory, the same for unloading. No halting charge for the first 24 hours after the vehicle is inside the plant; after that there is a halting charge from Rolling Radius. _If asked: After 24 hours, ₹1200 per day halting from Rolling Radius._
+1. The driver gives the booking company's agent the munshiyana, ₹300. If the floor is damaged a flat platform is needed: 5-6 plywood. Plywood can be rented or bought (₹250 each if bought; on return ₹200 per plywood goes to the owner), from local vendors; if there is a problem, ask our agent.
+2. Safety shoes (₹100) and a safety helmet (₹100) must be bought, from local shops. Daala charge ₹500, taken by the labour at the end of loading.
+3. Original driving licence, RC and Aadhaar card, physical or DigiLocker. No photo, no photocopy. The RC owner's PAN card and a cancelled cheque. TDS certificate: a photo or a print, either is fine. The vehicle must be insured, the loan EMI paid properly (no defaulter), no document expired. No intoxication: the driver must not carry it and must not have taken it, and the booking company's agent checks.
+4. About 6 hours once inside the factory, the same for unloading. No halting charge for the first 24 hours after the vehicle is inside the plant; after that ₹1200 per day halting from the booking company.
 5. The driver must be at the loading point himself; it is his responsibility and he signs. No driving and no vehicle movement during loading and unloading. A stopper must be used. If the vehicle moves and the material is harmed, the damage cost is paid by the driver or the vehicle owner.
-6. There is a penalty if the load is not covered properly with tarpaulin. Cash for food, diesel or other expenses can be asked for. _If asked: The tarpaulin penalty is ₹5000._
+6. A ₹5000 penalty if the load is not covered properly with tarpaulin. Cash for food, diesel or other expenses can be asked for.
+7. Payment: 80% advance; the 20% is paid 10-15 days after the booking company receives the POD and the damage report; if one is missing, it can take longer.
 
-If the owner asks how the payment is made (first or second call): 80% after loading, once the loading slip is submitted, and 20% after the POD is received. The first call also says it once the truck is right.
+If the owner asks how the payment is made (first or second call): 80% advance; 20% 10-15 days after the booking company receives the POD and the damage report (longer if one is missing).
 
 ### The second-call brief as received (2026-12-28)
 
@@ -68,10 +69,6 @@ need to use stoper while loading  and unloading
 penelty whiole covering the load using tirpal 5000 penelty if not done propely
 if you need cash for food other expences or deseal ask for it
 ```
-
-### Second call: to confirm
-
-- Who pays the ₹500 daala charge at unloading, and is it a separate charge from the ₹200 per ton (which Rolling Radius pays)? Read as the driver; the call says only that it is charged.
 
 ## Load requirements log
 

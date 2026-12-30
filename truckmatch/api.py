@@ -1396,7 +1396,8 @@ async def _request_call(ck: str, text: str, command=None) -> dict:
         t = {**listed.get(n, {}), **({k: v for k, v in _entry(deal, n).items() if k in ("name", "truck_no") and v} if deal else {})}
         e = _track(deal, n, t.get("name", ""), t.get("truck_no", ""), stage) if deal else {"number": n}
         items.append({"number": n, "name": t.get("name", ""), "truck_no": t.get("truck_no", ""), "load": load,
-                      "stage": stage, "label": e.get("label", "")})
+                      "stage": stage, "label": e.get("label", ""),
+                      **({"price": e["price"]} if stage == "book" and e.get("price") else {})})   # the agreed rate
     waiting = call_queue.put(items, requester=ck)
     if deal:
         _save(ck)
