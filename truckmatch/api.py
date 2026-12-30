@@ -1314,7 +1314,8 @@ async def _request_call(ck: str, text: str, command=None) -> dict:
         return done
     p = _pending.get(ck)
     if p and p["load_id"] in co.deals:                  # truck type / date / goods not settled: ask first
-        p["held"].append((text, command))
+        if not any(h[1] == command for h in p["held"]):     # "call X" sent again: held once, so said once
+            p["held"].append((text, command))
         pc = co.deals[p["load_id"]].load.company
         said = ("Before calling: " + _said(p["missing"], pc) + ". Send them, or reply ok to call like this." if _said(p["missing"], pc)
                 else "Before calling:")
@@ -1463,9 +1464,16 @@ async def call_result(r: CallResult):
                          r.trace.get("load") if r.trace else None, r.trace or None)
         return {"ok": True, "saved": True}
     item = dict(call_queue._out or {})
+    requester = call_queue.requester
+    if item.get("number") != r.number:                  # the call on record is not this one (e.g. the backend restarted):
+        load = (r.trace or {}).get("load") or {}        # its chat is found from the load the report carries
+        ck = _load_chat.get(load.get("load_id") or "")
+        log.warning("call result for %s does not match the call on record: chat %s", r.number[-4:], "found" if ck else "not found")
+        item = {"number": r.number, "load": load, "stage": (r.trace or {}).get("stage", "call")} if load else {}
+        requester = ck or requester
     db.call_finished(item.get("db_id"), r.number, r.result, r.booked, r.price, r.big_truck, r.duration_secs, r.call_id,
                      r.turns, item.get("load"), r.trace or None)
-    phone, chat = _split(call_queue.requester)
+    phone, chat = _split(requester)
     stage = item.get("stage", "call")
     deal = co.deals.get((item.get("load") or {}).get("load_id") or "")
     call_queue.finished(False)                          # the next number may go; who else is still called is decided below

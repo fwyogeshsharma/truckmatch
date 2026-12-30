@@ -258,7 +258,15 @@ async def listen(a):
     url = a.backend.rstrip("/") + "/call/next"
     window = None
     async with httpx.AsyncClient(timeout=10) as c:
-        (await c.get(url)).raise_for_status()             # wrong address: fail now; also drops a stale request
+        while True:                                       # also drops a stale request
+            try:
+                (await c.get(url)).raise_for_status()
+                break
+            except httpx.HTTPStatusError:
+                raise                                     # it answers, but not as the backend: wrong address
+            except httpx.HTTPError as e:                  # not reachable yet (Wi-Fi, the Mac asleep): keep trying
+                logger.warning(f"backend not reachable at {a.backend} ({type(e).__name__}): trying again")
+                await asyncio.sleep(5)
         print(f"READY: type  call <number>  in the app chat. Listening to {a.backend}", flush=True)
         while True:
             await asyncio.sleep(2)

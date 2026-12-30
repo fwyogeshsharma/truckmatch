@@ -123,3 +123,31 @@ def test_the_form_is_never_asked_goods_or_truck(monkeypatch, clean_api_state):  
              truck_size="25 ton", material="paint")
     api._post_load(ck, L, "", "en", remind=False)
     assert ck not in api._pending
+
+
+def test_the_same_call_sent_again_while_held_is_made_and_said_once(chat):
+    chat("Need truck Mumbai to Delhi 12 ton paint")
+    chat("berger")
+    chat("25 ton")                                                        # the date and truck type are still open
+    for _ in range(4):
+        assert "Before calling" in chat("call 9876500011")
+    out = chat("ok")
+    assert out.count("Calling for") == 1 and len(api.call_queue) == 1
+
+
+def test_a_call_result_reaches_the_chat_even_if_the_backend_lost_the_call(chat):
+    chat("Need truck Mumbai to Delhi 12 ton paint")
+    chat("berger")
+    chat("25 ton")
+    chat("call 9876500011")
+    chat("ok")
+    item = asyncio.run(api.next_call())
+    api.call_queue._out, api.call_queue.requester = None, ""         # e.g. the backend restarted during the call
+    told = []
+
+    async def tell(phone, text, chat="main"):
+        told.append((phone, chat, text))
+    api._tell = tell
+    asyncio.run(api.call_result(api.CallResult(number=item["number"], result="booked", booked=True, price=27400,
+                                               trace={"load": item["load"], "stage": "call"})))
+    assert any(p == "+919800000123" and c == "g1" and "✅ YES" in t and "27,400" in t for p, c, t in told), told
