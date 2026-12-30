@@ -386,6 +386,50 @@ def size_in_request(text: str) -> str:
     return ""
 
 
+_TON_FIGURE = re.compile(r"(\d+(?:\.\d+)?)\s*(tons?|tonnes?|t|mt|kg)\b", re.I)
+_TRUCK_AFTER = re.compile(r"\s*(?:ka|ki|ke|wala|wali|wale)?\s*(?:trucks?|gaadi|gadi|gaddi|vehicle|trailer|lorry|गाड़ी|गाडी|ट्रक)\b", re.I)
+_GOODS_AFTER = re.compile(r"\s*(?:ka|ki|ke)?\s*(?:material|maal|mal|goods|saman|samaan|load|weight|wajan|vajan|माल|सामान)\b", re.I)
+_TRUCK_BEFORE = re.compile(r"\b(?:(?:truck|gaadi|gadi|vehicle)\s+)?size\s*(?:is|hai|of|:|-|=)?\s*$", re.I)
+_GOODS_BEFORE = re.compile(r"\b(?:material|maal|goods|saman|samaan|load|weight|wajan|vajan)\s*(?:weight|wajan)?\s*(?:is|hai|of|:|-|=)?\s*$", re.I)
+
+
+def ton_figures(text: str) -> list[tuple[float, str | None]]:
+    """Each ton figure in a message and what it names: "goods" ("12 ton maal", "weight 12 ton", "500 kg"), "truck"
+    ("25 ton truck", "25 ton ki gaadi", "truck size 25 ton") or None (just "12 ton": it could be either)."""
+    out = []
+    for m in _TON_FIGURE.finditer(text or ""):
+        v, unit = float(m.group(1)), m.group(2).lower()
+        if unit == "kg":
+            out.append((v / 1000, "goods"))
+            continue
+        after, before = text[m.end():m.end() + 25], text[max(0, m.start() - 30):m.start()]
+        out.append((v, "truck" if _TRUCK_AFTER.match(after) else "goods" if _GOODS_AFTER.match(after) or _goods_name_after(after)
+                    else "truck" if _TRUCK_BEFORE.search(before) else "goods" if _GOODS_BEFORE.search(before) else None))
+    return out
+
+
+def _goods_name_after(after: str) -> bool:
+    """"12 ton paint", "12 ton cement": a goods name right after the figure makes it the goods weight."""
+    from .ingest import GOODS
+    low = after.lower().lstrip(" ,-:")
+    return any(re.match(rf"{re.escape(g)}\b", low) for g in GOODS)
+
+
+def size_tonnes(size: str) -> float | None:
+    """How many tons a truck size carries: "25 ton" -> 25, "12 wheel" -> 25. None for feet (no ton figure)."""
+    for v, dim in sizes_in(size or ""):
+        t = _nominal(v, dim)
+        if t is not None:
+            return t
+    return None
+
+
+def fitting_sizes(company: str, weight: float) -> list[str]:
+    """The company's truck sizes that can carry this weight of goods, smallest first (ton sizes only)."""
+    ok = [o for o in size_options(company) if o.endswith(" ton") and (size_tonnes(o) or 0) >= weight - 0.01]
+    return sorted(ok, key=lambda o: size_tonnes(o) or 0)
+
+
 def _nominal(value: float, dim: str) -> float | None:
     """A size in tonnes, to compare a wheel count with a tonne figure. Feet cannot be turned into tonnes."""
     return value if dim == "tonnes" else WHEEL_TONNES.get(int(value)) if dim == "wheels" and float(value).is_integer() else None

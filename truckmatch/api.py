@@ -23,6 +23,7 @@ import dataclasses
 import logging
 from datetime import date, datetime, timedelta
 import os
+import math
 import re
 import shutil
 import tempfile
@@ -219,28 +220,98 @@ def _company_ask(options: list[str]) -> str:
 
 
 SIZE = "truck size missing"        # in a pending list: the company takes only some truck sizes and the load has none (or a wrong one)
+WOS = "weight or truck size"       # in a pending list: "12 ton" alone could be the goods or the truck: asked which
+GW = "goods weight missing"        # in a pending list: only a truck size was given ("25 ton truck"): how many ton of goods
 
 
-def _size_ask(company: str, bad: str = "") -> str:
+def _size_ask(company: str, bad: str = "", weight: float = 0, heavy: bool = False) -> str:
     opts, usual = companies.size_options(company), companies.default_size(company)
-    return ((f"{bad} is not a truck size {company} takes. " if bad else "")
-            + f"Which truck size (ton) for this {company} load? It is needed before a call. {company} takes "
+    fit = companies.fitting_sizes(company, weight) if weight else []
+    head = (f"{weight:g} ton of goods cannot go on a {bad} truck: the truck must carry at least {weight:g} ton. " if heavy and bad
+            else f"{bad} is not a truck size {company} takes. " if bad else "")
+    if weight and opts and not fit and any(o.endswith(" ton") for o in opts):
+        biggest = max((o for o in opts if o.endswith(" ton")), key=lambda o: companies.size_tonnes(o) or 0)
+        return (head + f"No {company} truck carries {weight:g} ton of goods (the biggest is {biggest}). Change the goods "
+                f"weight, e.g. 'make it {companies.size_tonnes(biggest):g} ton', or split the load into two.")
+    if usual and fit and usual not in fit and companies.size_tonnes(usual) is not None and (companies.size_tonnes(usual) or 0) < weight:
+        usual = ""                                            # the usual truck is too small for these goods
+    return (head
+            + f"Which truck size ({'feet' if opts and all(o.endswith(' feet') for o in opts) else 'ton'}) for this {company} load? It is needed before a call. {company} takes "
             f"{companies.size_note(company)} (open body). "
+            + (f"For {weight:g} ton of goods: {', '.join(fit)}. " if fit and len(fit) < len([o for o in opts if o.endswith(' ton')]) else "")
             + (f"The usual is {usual}: reply yes to use it, or choose another.\n" if usual else "Reply with the number or the size:\n")
             + "\n".join(f"{i}. {o}" for i, o in enumerate(opts, 1)))
 
 
+def _wos_ask(v: float) -> str:
+    return (f"Is {v:g} ton the goods weight or the truck size? Reply 1 or 2:\n1. Goods weight: {v:g} ton of goods\n"
+            f"2. Truck size: a {v:g} ton truck (then tell me the goods weight)")
+
+
+def _gw_ask(L) -> str:
+    tons = companies.size_tonnes(L.truck_size) or companies.size_tonnes(L.truck_wheels)
+    return (f"How many ton of goods will go on the {L.truck_size + ' truck' if L.truck_size else 'truck'}?"
+            + (f" It can be at most {tons:g} ton, e.g. '{min(tons, 10):g} ton'." if tons else " e.g. '10 ton'."))
+
+
+def _heavy(L) -> str:
+    """"12 ton of goods cannot go on a 9 ton truck" when the goods weigh more than the truck carries, else ""."""
+    size = L.truck_size or L.truck_wheels
+    tons = companies.size_tonnes(size)
+    if tons and L.weight_tonnes and L.weight_tonnes > tons + 0.01:
+        return f"{L.weight_tonnes:g} ton of goods cannot go on a {size} truck."
+    return ""
+
+
+_GOODS_PICK = re.compile(r"^\W*(?:1|one|goods?|weight|wajan|vajan|maal|mal|material|saman|samaan|load|माल|सामान)\b", re.I)
+_TRUCK_PICK = re.compile(r"^\W*(?:2|two|trucks?|gaadi|gadi|vehicle|size|truck\s+size|गाड़ी|ट्रक)\b", re.I)
+
+
+def _weight_or_size(text: str) -> str | None:
+    """The reply to "goods weight or truck size?": "goods", "truck" or None."""
+    t = text.strip().lower()
+    return "goods" if _GOODS_PICK.match(t) else "truck" if _TRUCK_PICK.match(t) else None
+
+
+def _goods_weight_in(text: str) -> float | None:
+    """The goods weight in a reply: "10", "10 ton", "10 ton maal", "दस टन" (a truck-labelled figure is not it)."""
+    figs = [v for v, label in companies.ton_figures(text) if label != "truck"]
+    if figs:
+        return figs[-1]
+    m = re.fullmatch(r"\W*(\d+(?:\.\d+)?)\W*", text)
+    if m:
+        return float(m.group(1))
+    found = [v for v, dim in companies.sizes_in(text) if dim == "tonnes"]
+    return found[-1] if found else None
+
+
 def _need_size(ck: str, deal, say: bool = True) -> None:
-    """A company with size rules: the load must name a truck size it takes. Asked (and the calls held) until it does."""
+    """A company with size rules: the load must name a truck size it takes. Asked (and the calls held) until it does.
+    Any load: the goods may not weigh more than the truck carries (a heavier load cannot be matched)."""
     L = deal.load
-    if not L.company or not companies.has_size_rule(L.company) or companies.size_ok(L.company, L.truck_size):
+    open_now = (_pending.get(ck) or {}).get("missing", [])
+    if WOS in open_now:                                     # first: is the figure the goods or the truck
         return
-    bad = L.truck_size
+    heavy = _heavy(L) if GW not in open_now else ""
+    rule = bool(L.company) and companies.has_size_rule(L.company)
+    if heavy and not rule:                                  # no list to choose from: the size is dropped
+        bad, L.truck_size = L.truck_size or L.truck_wheels, ""
+        L.truck_wheels = "" if L.truck_wheels == bad else L.truck_wheels
+        if say:
+            co._send(_split(ck)[0], "shipper", L.load_id, f"{heavy} The truck size is removed. Send a truck of at least "
+                     f"{L.weight_tonnes:g} ton (e.g. '{math.ceil(L.weight_tonnes):g} ton truck'), or the right goods weight.", deal)
+        return
+    if not heavy and (not rule or companies.size_ok(L.company, L.truck_size)):
+        return
+    bad = L.truck_size or (L.truck_wheels if heavy else "")
     L.truck_size = ""
+    if heavy and L.truck_wheels == bad:
+        L.truck_wheels = ""
     p = _pending.setdefault(ck, {"load_id": L.load_id, "missing": [], "held": []})
     if SIZE not in p["missing"]:
         p["missing"].append(SIZE)
-    p["size_ask"] = _size_ask(L.company, bad)
+    p["size_ask"] = _size_ask(L.company, bad, 0 if GW in p["missing"] else L.weight_tonnes,
+                              heavy=bool(heavy) and (not rule or companies.size_ok(L.company, bad)))   # not a size it takes: said so
     if say:
         co._send(_split(ck)[0], "shipper", L.load_id, p["size_ask"], deal)
 
@@ -249,20 +320,30 @@ def _said(missing: list[str], company: str = "") -> str:
     """What will be used for what was not given. A company with usual goods (Berger: paint and putty) says them."""
     usual = companies.rules(company).get("goods") if company else ""
     return "; ".join((f"goods ({usual} will be used)" if m == "goods missing" and usual else DEFAULT_SAID[m])
-                     for m in missing if m not in (COMPANY, SIZE))
+                     for m in missing if m not in (COMPANY, SIZE, WOS, GW))
 
 
-def _missing_note(missing: list[str], companies: list[str] | None = None, size_ask: str = "", company: str = "") -> str:
+def _missing_note(missing: list[str], companies: list[str] | None = None, size_ask: str = "", company: str = "",
+                  p: dict | None = None) -> str:
     """What is left to say. A company and a truck size cannot be skipped with "ok": the call needs them."""
     out = []
     if _said(missing, company):
         out.append("Not given: " + _said(missing, company) + ". Send them to add, e.g. 'container tomorrow paint', or reply ok "
                    "to go ahead like this. I will ask again before any call.")
-    if COMPANY in missing and companies:
-        out.append(_company_ask(companies))
-    elif SIZE in missing and size_ask:
-        out.append(size_ask)
+    p = p or {}
+    if COMPANY in missing and (companies or p.get("companies")):
+        out.append(_company_ask(companies or p["companies"]))
+    elif WOS in missing and p.get("wos") is not None:
+        out.append(_wos_ask(p["wos"]))
+    elif SIZE in missing and (size_ask or p.get("size_ask")):
+        out.append(size_ask or p["size_ask"])
+    elif GW in missing and p.get("load_id") in co.deals:
+        out.append(_gw_ask(co.deals[p["load_id"]].load))
     return "\n\n".join(out)
+
+
+def _note(p: dict, company: str) -> str:
+    return _missing_note(p["missing"], company=company, p=p)
 
 
 def _pick_company(options: list[str], text: str) -> str | None:
@@ -306,13 +387,25 @@ def _release(ck: str, p: dict, deal, phone: str):
     if COMPANY in p["missing"]:
         co._send(phone, "shipper", deal.load.load_id, _company_ask(p.get("companies") or company_choices(phone)), deal)
         return []
-    if SIZE in p["missing"] and companies.default_size(deal.load.company):      # "yes": the company's usual truck size
-        usual = companies.default_size(deal.load.company)
+    if WOS in p["missing"]:                                # "ok": the figure is the goods weight
+        p["missing"].remove(WOS)
+        co._send(phone, "shipper", deal.load.load_id, f"Goods weight: {deal.load.weight_tonnes:g} ton.", deal)
+        _need_size(ck, deal, say=False)
+    if GW in p["missing"] and SIZE not in p["missing"]:
+        co._send(phone, "shipper", deal.load.load_id, _gw_ask(deal.load), deal)
+        return []
+    usual = companies.default_size(deal.load.company)
+    if usual and deal.load.weight_tonnes > (companies.size_tonnes(usual) or 1e9) + 0.01:
+        usual = ""                                          # the usual truck cannot carry these goods: he must choose
+    if SIZE in p["missing"] and usual:                     # "yes": the company's usual truck size
         deal.load.truck_size = usual
         p["missing"].remove(SIZE)
         co._send(phone, "shipper", deal.load.load_id, f"Truck size: {usual} (the usual for {deal.load.company}).", deal)
     if SIZE in p["missing"]:
         co._send(phone, "shipper", deal.load.load_id, p.get("size_ask") or _size_ask(deal.load.company), deal)
+        return []
+    if GW in p["missing"]:
+        co._send(phone, "shipper", deal.load.load_id, _gw_ask(deal.load), deal)
         return []
     return _pending.pop(ck)["held"]
 
@@ -339,9 +432,9 @@ def _details_in(text: str, sender: str = "") -> dict:
     """Weight, truck type, date and goods named in a follow-up message ("container kal paint", "make it 14 ton").
     The last value named wins: "kal nahi parso" is the day after tomorrow. A route only with a change word."""
     low, out = text.lower(), {}
-    weights = list(WEIGHT.finditer(text))
-    if weights and parse_weight(weights[-1].group(0)):
-        out["weight_tonnes"] = parse_weight(weights[-1].group(0))
+    goods = [v for v, label in companies.ton_figures(text) if label != "truck"]   # "25 ton truck" is no goods weight
+    if goods and goods[-1] > 0:
+        out["weight_tonnes"] = goods[-1]
     if any(re.search(rf"\b{re.escape(w)}\b", low) for w in TYPE_GIVEN):
         out["truck_type"] = normalise_truck_type(low)
     dates = [parse_date(m.group(1)) for m in DATE_WORD.finditer(text)]
@@ -407,6 +500,11 @@ def _complete_pending(ck: str, text: str) -> list | None:
         typed = companies.size_in_request(text) if deal and companies.has_size_rule(deal.load.company) else ""
         if typed:                                          # "make it 14 wheel", "25 ton truck": the truck size of this load
             size, _ = companies.pick_size(deal.load.company, typed)
+            tons = companies.size_tonnes(size) if size else None
+            if size and tons and deal.load.weight_tonnes > tons + 0.01:
+                co._send(phone, "shipper", deal.load.load_id,
+                         _size_ask(deal.load.company, size, deal.load.weight_tonnes, heavy=True), deal)
+                return []
             if size:
                 deal.load.truck_size = size
                 co._send(phone, "shipper", deal.load.load_id, f"Truck size: {size}.", deal)
@@ -418,6 +516,7 @@ def _complete_pending(ck: str, text: str) -> list | None:
         deal = _repost(ck, deal, details)
         co._send(phone, "shipper", deal.load.load_id, "Updated: " + ", ".join(SAID_AS[k](deal.load) for k in details
                                                                               if k in SAID_AS) + ".", deal)
+        _need_size(ck, deal)                               # a heavier load than the truck carries: the size is asked again
         return []
     deal = co.deals[p["load_id"]]
     if COMPANY in p["missing"]:                             # "2" or the company's name: the call will say it
@@ -429,11 +528,52 @@ def _complete_pending(ck: str, text: str) -> list | None:
             co._send(phone, "shipper", deal.load.load_id, f"Company: {pick}.", deal)
             _need_size(ck, deal, say=False)                   # this company's sizes: asked next, if the load has none
             if p["missing"]:
-                co._send(phone, "shipper", deal.load.load_id, _missing_note(p["missing"], size_ask=p.get("size_ask", ""), company=deal.load.company), deal)
+                co._send(phone, "shipper", deal.load.load_id, _note(p, deal.load.company), deal)
                 return []
             return _pending.pop(ck)["held"]
+    if WOS in p["missing"] and COMPANY not in p["missing"]:
+        pick = _weight_or_size(text)
+        if pick == "goods":
+            p["missing"].remove(WOS)
+            co._send(phone, "shipper", deal.load.load_id, f"Goods weight: {deal.load.weight_tonnes:g} ton.", deal)
+            _need_size(ck, deal, say=False)
+            if p["missing"]:
+                co._send(phone, "shipper", deal.load.load_id, _note(p, deal.load.company), deal)
+                return []
+            return _pending.pop(ck)["held"]
+        if pick == "truck":
+            p["missing"].remove(WOS)
+            deal.load.truck_size = f"{p['wos']:g} ton"
+            p["missing"].append(GW)
+            co._send(phone, "shipper", deal.load.load_id, f"Truck size: {deal.load.truck_size}.", deal)
+            _need_size(ck, deal, say=False)                 # a size the company does not take: asked first
+            co._send(phone, "shipper", deal.load.load_id, _note(p, deal.load.company), deal)
+            return []
+    if GW in p["missing"] and not ({COMPANY, WOS, SIZE} & set(p["missing"])):
+        w = _goods_weight_in(text)
+        if w:
+            tons = companies.size_tonnes(deal.load.truck_size) or companies.size_tonnes(deal.load.truck_wheels)
+            if tons and w > tons + 0.01:
+                co._send(phone, "shipper", deal.load.load_id, f"{w:g} ton of goods cannot go on a {deal.load.truck_size} truck. "
+                         f"Send at most {tons:g} ton, or a bigger truck, e.g. '30 ton truck'.", deal)
+                return []
+            p["missing"].remove(GW)
+            deal = _repost(ck, deal, {"weight_tonnes": w})
+            co._send(phone, "shipper", deal.load.load_id, f"Goods weight: {w:g} ton.", deal)
+            if p["missing"]:
+                co._send(phone, "shipper", deal.load.load_id, _note(p, deal.load.company), deal)
+                return []
+            return _pending.pop(ck)["held"]
+        if not details:
+            co._send(phone, "shipper", deal.load.load_id, _gw_ask(deal.load), deal)
+            return []
     if SIZE in p["missing"] and COMPANY not in p["missing"] and not CHANGE.search(text):
         size, looks = companies.pick_size(deal.load.company, text)
+        tons = companies.size_tonnes(size) if size else None
+        if size and tons and GW not in p["missing"] and deal.load.weight_tonnes > tons + 0.01:   # cannot carry the goods
+            p["size_ask"] = _size_ask(deal.load.company, size, deal.load.weight_tonnes, heavy=True)
+            co._send(phone, "shipper", deal.load.load_id, p["size_ask"], deal)
+            return []
         if size:
             deal.load.truck_size = size
             p["missing"].remove(SIZE)
@@ -442,7 +582,7 @@ def _complete_pending(ck: str, text: str) -> list | None:
             details = _details_in(rest, phone) if rest.strip(" ,.;") else {}
             if not details:
                 if p["missing"]:
-                    co._send(phone, "shipper", deal.load.load_id, _missing_note(p["missing"], company=deal.load.company), deal)
+                    co._send(phone, "shipper", deal.load.load_id, _note(p, deal.load.company), deal)
                     return []
                 return _pending.pop(ck)["held"]
             text = rest                                         # on to the details below (goods, date, truck type)
@@ -451,13 +591,18 @@ def _complete_pending(ck: str, text: str) -> list | None:
             co._send(phone, "shipper", deal.load.load_id, p["size_ask"], deal)
             return []
     if details:
-        p["missing"] = [m for m in p["missing"] if m == COMPANY or {"truck type missing": "truck_type",
+        p["missing"] = [m for m in p["missing"] if m in (COMPANY, SIZE, WOS, GW) or {"truck type missing": "truck_type",
                         "date missing": "pickup_date", "goods missing": "material"}[m] not in details]
+        if "weight_tonnes" in details and WOS in p["missing"]:          # "make it 14 ton": the goods, said again
+            p["missing"].remove(WOS)
+        if "weight_tonnes" in details and GW in p["missing"]:
+            p["missing"].remove(GW)
         deal = _repost(ck, deal, details)                   # same load id: new price and truck list for the details
         L = deal.load
         added = "Added: " + ", ".join(SAID_AS[k](L) for k in details if k in SAID_AS) + "."
+        _need_size(ck, deal, say=False)                     # a new weight the truck cannot carry: the size is asked again
         if p["missing"] and not _says_go_ahead(text):
-            co._send(phone, "shipper", L.load_id, added + " " + _missing_note(p["missing"], p.get("companies"), p.get("size_ask", ""), L.company), deal)
+            co._send(phone, "shipper", L.load_id, added + " " + _note(p, L.company), deal)
             return []
         co._send(phone, "shipper", L.load_id, added, deal)
     elif not _says_go_ahead(text):
@@ -481,7 +626,7 @@ def _parse_any(text: str, sender: str):
     return kind, rec, issue
 
 
-EXAMPLE_LOAD = "Need truck Delhi to Meerut 12 ton open body tomorrow paint"
+EXAMPLE_LOAD = "Need truck Delhi to Meerut 12 ton paint open body tomorrow"
 
 
 # ---------------------------------------------------------------- a load posting sent in parts, or step by step
@@ -720,7 +865,25 @@ def _post_load(ck: str, rec, text: str, lang: str, remind: bool = True):
         if rec.company and rec.company != mine:
             return (f"This chat is for {mine} loads only. Tap + New chat to post a load for {rec.company}.")
         rec.company = mine
-    if not rec.truck_size:
+    wos = gw = None
+    if text and remind:                                     # typed in the chat (not the form, not step by step)
+        figs = companies.ton_figures(text)
+        goods = [v for v, label in figs if label == "goods"]
+        trucks = [v for v, label in figs if label == "truck"]
+        plain = [v for v, label in figs if label is None]
+        other = companies.size_in_request(text)
+        other = other if other and not other.endswith(" ton") else ""          # wheels / feet: always the truck
+        if goods:
+            rec.weight_tonnes = goods[-1]                   # "25 ton truck, 20 ton maal": 20 is the goods
+        elif plain and (trucks or other):
+            rec.weight_tonnes = plain[0]                    # "12 ton, 25 ton truck": 12 is the goods
+        elif trucks:
+            gw = trucks[-1]                                 # only a truck size: the goods weight is asked
+        elif len(plain) == 1 and not (rec.truck_size or rec.truck_wheels or rec.truck_feet or other):
+            wos = plain[0]                                  # "12 ton" alone: goods or truck? asked
+        if not rec.truck_size:
+            rec.truck_size = f"{trucks[-1]:g} ton" if trucks else other
+    elif not rec.truck_size:
         rec.truck_size = companies.size_in_request(text)    # "14 wheel", "25 ton truck" said in the posting
     deal = co.post_load(rec, lang=lang)
     _link(ck, deal)
@@ -730,6 +893,15 @@ def _post_load(ck: str, rec, text: str, lang: str, remind: bool = True):
     else:
         _pending.pop(ck, None)
     _need_company(ck, deal)
+    if wos is not None or gw is not None:                   # goods or truck: asked (after the company), calls held
+        p = _pending.setdefault(ck, {"load_id": deal.load.load_id, "missing": [], "held": []})
+        if wos is not None:
+            p["missing"].append(WOS)
+            p["wos"] = wos
+        else:
+            p["missing"].append(GW)
+        if COMPANY not in p["missing"]:
+            co._send(phone, "shipper", deal.load.load_id, _wos_ask(wos) if wos is not None else _gw_ask(deal.load), deal)
     _need_size(ck, deal)                                    # after the company: its sizes (form, chat), before any call
     companies.log_load(deal)                                # a row in the company's md (if the company is known now)
     if companies.requested_size(deal.load):                 # what was selected is shown in the chat and said on the call
@@ -1146,10 +1318,10 @@ async def _request_call(ck: str, text: str, command=None) -> dict:
         pc = co.deals[p["load_id"]].load.company
         said = ("Before calling: " + _said(p["missing"], pc) + ". Send them, or reply ok to call like this." if _said(p["missing"], pc)
                 else "Before calling:")
-        if COMPANY in p["missing"]:
-            said = (said + "\n\n" if _said(p["missing"], pc) else said + " ") + _company_ask(p.get("companies") or company_choices(phone))
-        elif SIZE in p["missing"]:
-            said = (said + "\n\n" if _said(p["missing"], pc) else said + " ") + p.get("size_ask", "")
+        ask = _missing_note([m for m in p["missing"] if m in (COMPANY, WOS, SIZE, GW)], company=pc,
+                            p={**p, "companies": p.get("companies") or company_choices(phone)})
+        if ask:
+            said = (said + "\n\n" if _said(p["missing"], pc) else said + " ") + ask
         await _tell(phone, said, chat)
         return done
     mine = _chat_deals(ck)

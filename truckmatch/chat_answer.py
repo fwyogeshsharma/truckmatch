@@ -272,11 +272,11 @@ GREETING = re.compile(r"^\W*(hi+|hello+|hey+|hii+|helo|namaste|namaskar|hlo|good
 THANKS = re.compile(r"\b(thanks?|thank you|thx|shukriya|dhanyavad|dhanyawad|ok thanks|bye|धन्यवाद|शुक्रिया)\b", re.I)
 HELLO_LINE = {
     "en": "Hello! I'm Tez Setu, your truck booking assistant. Tell me your load, e.g. 'Need truck Mumbai to Delhi 12 ton "
-          "container tomorrow', or your empty truck, e.g. 'Gaadi khali 32ft at Bhiwandi'.",
+          "paint container tomorrow', or your empty truck, e.g. 'Gaadi khali 32ft at Bhiwandi'.",
     "hinglish": "Namaste! Main Tez Setu hoon, aapki truck booking assistant. Apna load batayiye, jaise 'Need truck Mumbai "
-                "to Delhi 12 ton container tomorrow', ya khali gaadi, jaise 'Gaadi khali 32ft at Bhiwandi'.",
+                "to Delhi 12 ton paint container tomorrow', ya khali gaadi, jaise 'Gaadi khali 32ft at Bhiwandi'.",
     "hi": "नमस्ते! मैं तेज़ सेतु हूँ, आपकी ट्रक बुकिंग असिस्टेंट। अपना लोड बताइए, जैसे 'Need truck Mumbai to Delhi 12 ton "
-          "container tomorrow', या खाली गाड़ी, जैसे 'Gaadi khali 32ft at Bhiwandi'.",
+          "paint container tomorrow', या खाली गाड़ी, जैसे 'Gaadi khali 32ft at Bhiwandi'.",
 }
 BYE_LINE = {"en": "You're welcome! Message me any time you have a load or a truck.",
             "hinglish": "Koi baat nahi! Load ya gaadi ho to kabhi bhi message kijiye.",

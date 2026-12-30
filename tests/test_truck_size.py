@@ -152,11 +152,14 @@ def test_a_load_for_berger_without_a_size_asks_for_one_and_holds_the_call(monkey
     for text, command in api._complete_pending(ck, "20 ton"):                 # a size Berger does not take: asked again
         asyncio.run(api._request_call(ck, text, command))
     assert deal.load.truck_size == "" and any("20 ton is not a truck size Berger takes" in m.text for m in api.co.outbox)
-    for text, command in api._complete_pending(ck, "2") or []:               # "2" = 18 ton: the held call goes now
+    for text, command in api._complete_pending(ck, "2") or []:               # "2" = 18 ton: too small for 25 ton of goods
         asyncio.run(api._request_call(ck, text, command))
-    assert deal.load.truck_size == "18 ton" and ck not in api._pending
+    assert deal.load.truck_size == "" and "25 ton of goods cannot go on a 18 ton truck" in api.co.outbox[-1].text
+    for text, command in api._complete_pending(ck, "3") or []:               # "3" = 25 ton: the held call goes now
+        asyncio.run(api._request_call(ck, text, command))
+    assert deal.load.truck_size == "25 ton" and ck not in api._pending
     q = api.call_queue.take()
-    assert q["number"] == "+919876543210" and q["load"]["truck_size"] == "18 ton"
+    assert q["number"] == "+919876543210" and q["load"]["truck_size"] == "25 ton"
 
 
 def test_ok_does_not_skip_the_truck_size_when_the_company_has_no_usual_one(monkeypatch):
@@ -326,7 +329,7 @@ def test_berger_has_a_usual_truck_size_and_yes_uses_it_so_the_call_goes(monkeypa
 
 def test_ton_is_required_when_the_company_has_no_usual_size(monkeypatch):
     ck, deal = _post(monkeypatch, "+919811200092", "Raydean", size="")
-    assert "Which truck size (ton)" in api._pending[ck]["size_ask"] and "usual" not in api._pending[ck]["size_ask"]
+    assert "Which truck size (feet)" in api._pending[ck]["size_ask"] and "usual" not in api._pending[ck]["size_ask"]
     api._complete_pending(ck, "ok")                                           # "ok" cannot skip it: still asked
     assert deal.load.truck_size == "" and api._pending[ck]["missing"] == [api.SIZE]
 
@@ -349,3 +352,21 @@ def test_the_reminder_names_the_companys_usual_goods(monkeypatch):
     assert "goods (paint and putty will be used)" in note and "our team shares" not in note
     assert "goods (the agent will tell owners that our team shares them)" in api._missing_note(["goods missing"], company="Raydean")
     assert "our team shares" in api._said(["goods missing"])                      # no company yet: the general line
+
+
+def test_goods_sent_while_the_size_is_still_asked_are_added_and_the_size_asked_again(monkeypatch):
+    monkeypatch.setattr(api, "company_choices", lambda p: ["Berger", "Raydean", "Bajrang Wire"])
+    ck = api._ck("+919800000077", "main")
+    L = Load("LX-0077", "S1", "Ravi", "+919800000077", "mumbai", "delhi", 12, "container", date.today(), company="Berger")
+    api._post_load(ck, L, "", "en", remind=False)
+    api.co.outbox.clear()
+    assert api._complete_pending(ck, "paint") == []                   # was a crash (KeyError: truck size missing)
+    said = " ".join(m.text for m in api.co.outbox)
+    assert "Added: paint." in said and "Which truck size" in said
+    assert api.co.deals["LX-0077"].load.material == "paint"
+
+
+def test_a_rate_question_is_not_feedback():
+    from truckmatch.ingest import parse_feedback
+    assert parse_feedback("kitna rate hai?") is None and parse_feedback("what is the rate") is None
+    assert parse_feedback("driver was very good, 5 stars")[0] == 5 and parse_feedback("rate 4 stars?")[0] == 4

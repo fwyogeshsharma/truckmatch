@@ -326,8 +326,8 @@ def parse_feedback(text: str) -> tuple[int, str] | None:
 
     # Must contain at least one feedback signal
     has_trigger = bool(FEEDBACK_TRIGGER.search(low))
-    has_pos = any(w in low for w in FEEDBACK_WORDS_POS)
-    has_neg = any(w in low for w in FEEDBACK_WORDS_NEG)
+    has_pos = any(re.search(rf"\b{re.escape(w)}\b", low) for w in FEEDBACK_WORDS_POS)    # "goods" is not "good"
+    has_neg = any(re.search(rf"\b{re.escape(w)}\b", low) for w in FEEDBACK_WORDS_NEG)
     if not (has_trigger or has_pos or has_neg):
         return None
 
@@ -335,8 +335,12 @@ def parse_feedback(text: str) -> tuple[int, str] | None:
     if any(w in low for w in LOAD_WORDS) or any(w in low for w in TRUCK_WORDS) or find_money(text):
         return None
 
-    # Try to extract an explicit star rating
+    # A question ("kitna rate hai?", "what is the rate") asks something: not feedback, unless it gives stars
     m = STAR_PATTERN.search(text)
+    if not m and ("?" in text or re.search(r"\b(kitna|kitne|kitni|kya|kaun|kab|kaise|how|what|which|when)\b", low)):
+        return None
+
+    # Try to extract an explicit star rating
     if m:
         score = int(next(g for g in m.groups() if g is not None))
         score = max(1, min(5, score))
@@ -371,11 +375,14 @@ GOODS = sorted({
     "electronics", "appliances", "glass", "scrap", "timber", "wood", "plywood", "textiles", "textile", "garments",
     "cotton", "yarn", "yarn bales", "solar panel", "solar panels", "building material", "sanitary", "ceramics",
     "household", "household goods", "parcel", "parcels", "solar structure", "solar structures", "wire", "wires",
+    "putty", "wall putty", "paint and putty", "primer", "distemper", "emulsion", "enamel",
 }, key=len, reverse=True)
 _GOODS_KEY = re.compile(r"\b(?:material|maal|mal|goods|saman|samaan|item|items|commodity)\b\s*[:\-]?\s*([a-z][a-z ]{0,40})")
 _NOT_GOODS = {"ka", "ki", "ke", "hai", "he", "h", "hain", "ka", "load", "ton", "tons", "t", "mt", "kg", "truck", "gaadi",
               "gadi", "chahiye", "chaiye", "need", "needed", "for", "the", "a", "of", "and", "with", "in", "to", "se",
-              "today", "aaj", "tomorrow", "kal", "tmrw", "parso", "is", "are", "bhejna", "jana", "le", "jaana"}
+              "today", "aaj", "tomorrow", "kal", "tmrw", "parso", "is", "are", "bhejna", "jana", "le", "jaana",
+              "weight", "wajan", "vajan", "was", "will", "be"}
+_GOODS_LEAD = {"is", "are", "hai", "he", "h", "hain", "will", "be", "=", "naam", "name", "type", "ka", "ki", "ke", "mein", "me"}
 # Truck words that name a type. Bare "truck" / "wheeler" do not: "need truck" says nothing about the body.
 TYPE_GIVEN = [w for _, ws in TRUCK_TYPE_WORDS for w in ws if w not in ("truck", "wheeler")]
 
@@ -388,6 +395,8 @@ def find_material(text: str) -> str:
     if m:
         words = []
         for w in m.group(1).split():
+            if not words and w in _GOODS_LEAD:                 # "material is putty", "maal ka naam tiles"
+                continue
             if w in _NOT_GOODS or w in TYPE_GIVEN or DATE_WORD.fullmatch(w) or len(words) == 3:
                 break
             words.append(w)
