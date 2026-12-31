@@ -194,6 +194,40 @@ CREATE TABLE IF NOT EXISTS checkins (
 );
 CREATE INDEX IF NOT EXISTS checkins_due ON checkins (status, due_at);
 
+-- when and where a truck that was not free will be free: one row per call answer, never changed (a copy of
+-- data/availability.db, see truckmatch/availability.py)
+CREATE TABLE IF NOT EXISTS truck_availability (
+    id            BIGSERIAL PRIMARY KEY,
+    phone         TEXT NOT NULL,
+    truck_no      TEXT NOT NULL DEFAULT '',
+    name          TEXT NOT NULL DEFAULT '',
+    truck_type    TEXT NOT NULL DEFAULT '',
+    status        TEXT NOT NULL,
+    now_city      TEXT NOT NULL DEFAULT '',
+    trip_from     TEXT NOT NULL DEFAULT '',
+    trip_to       TEXT NOT NULL DEFAULT '',
+    free_city     TEXT NOT NULL DEFAULT '',
+    free_city_said BOOLEAN NOT NULL DEFAULT false,
+    free_lat      DOUBLE PRECISION, free_lon DOUBLE PRECISION,
+    free_from     TIMESTAMPTZ, free_likely TIMESTAMPTZ, free_to TIMESTAMPTZ,
+    when_say      TEXT NOT NULL DEFAULT '',
+    confidence    REAL NOT NULL DEFAULT 0,
+    conf_level    TEXT NOT NULL DEFAULT 'low',
+    wants_return  TEXT NOT NULL DEFAULT 'unknown',
+    return_to     TEXT NOT NULL DEFAULT '',
+    callback_at   TIMESTAMPTZ,
+    owner_words   TEXT NOT NULL DEFAULT '',
+    raw           JSONB NOT NULL DEFAULT '{}',
+    call_id       TEXT NOT NULL DEFAULT '',
+    load_id       TEXT NOT NULL DEFAULT '',
+    source        TEXT NOT NULL DEFAULT 'call',
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at    TIMESTAMPTZ NOT NULL,
+    actual_free_at TIMESTAMPTZ, actual_city TEXT
+);
+CREATE INDEX IF NOT EXISTS ta_latest ON truck_availability (phone, truck_no, created_at DESC);
+CREATE INDEX IF NOT EXISTS ta_expires ON truck_availability (expires_at);
+
 CREATE OR REPLACE VIEW bookings AS
 SELECT c.id AS call_row, c.ended_at AS booked_at, c.number AS truck_owner_number, c.stage, l.load_id, l.company,
        l.origin, l.destination, l.weight_tonnes, l.truck_size, l.truck_wheels, l.truck_feet, l.material,
@@ -475,6 +509,20 @@ def _call_finished(db_id, number, result, booked, price, big_truck, duration, ca
         _run("""UPDATE loads SET state='booked', agreed_price_inr=COALESCE(%s, agreed_price_inr),
                 price_per_ton=COALESCE(%s, price_per_ton), booked_number=%s, booked_at=now() WHERE load_id=%s""",
              (price, per_ton, number, load["load_id"]))
+
+
+# ------------------------------------------------------------------ trucks not free now: when and where they will be
+_AVAIL_COLS = ("phone", "truck_no", "name", "truck_type", "status", "now_city", "trip_from", "trip_to", "free_city",
+               "free_city_said", "free_lat", "free_lon", "free_from", "free_likely", "free_to", "when_say", "confidence",
+               "conf_level", "wants_return", "return_to", "callback_at", "owner_words", "raw", "call_id", "load_id", "source",
+               "created_at", "expires_at")
+
+
+def save_availability(row: dict) -> None:
+    """A copy of one availability row (truckmatch/availability.py keeps the original in SQLite). Written in the background."""
+    vals = tuple(bool(row.get(k)) if k == "free_city_said" else row.get(k) for k in _AVAIL_COLS)
+    _write((f"INSERT INTO truck_availability ({', '.join(_AVAIL_COLS)}) VALUES ({', '.join(['%s'] * len(_AVAIL_COLS))})",
+            vals))
 
 
 # ------------------------------------------------------------------ the RR agent's check-in calls

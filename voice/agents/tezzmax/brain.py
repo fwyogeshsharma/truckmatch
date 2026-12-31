@@ -15,11 +15,19 @@ from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
 from truckmatch import companies
 from truckmatch.agents import Coordinator
-from truckmatch.llm import T, classify_reply, is_walkaway
+from truckmatch.free_words import FreeTalk
+from truckmatch.mixed import pieces
+from truckmatch.llm import T, classify_reply, is_walkaway, yes_and_no
 from truckmatch.owner_queries import ENDS_CALL, call_intent
 from voice import call_settings as cfg
+from voice.agent.barge import meant_for_agent
 from voice.agent.frames import OwnerSpeechFrame, QuietSpeechFrame
 from voice.agent.trace import CallTrace
+
+
+def _no_ji(line: str) -> str:
+    """A line said again after "जी, तो सुनिए:" / "मैंने कहा था:": without its own leading "जी," ("जी, तो सुनिए: जी, ...")."""
+    return line[4:] if line.startswith("जी, ") else line
 
 
 class TezzMaxBrain(FrameProcessor):
@@ -61,6 +69,12 @@ class TezzMaxBrain(FrameProcessor):
         self.truck_wait = False                               # the question is open
         self.truck_held = ""                                  # his yes / price, taken once the truck is confirmed
         self.truck_asks = 0
+        # "गाड़ी खाली नहीं है": 2-3 short questions (where, when free, return load), kept for "trucks free soon near X"
+        self.free: FreeTalk | None = None
+        self.last_line = ""                       # the agent's last line (not the "not heard" / silence lines)
+        self.unheard = 0                          # replies in a row we could not be sure of (said "not heard" for)
+        self.resumes = 0                          # the agent was cut off by talk not meant for it: cut line said again
+        self.doubts = 0                           # "सुनाई नहीं दी" said this call (all reasons): too many = a noisy place
 
     # ------------------------------------------------------------------ helpers
     def _thread(self):
@@ -74,6 +88,8 @@ class TezzMaxBrain(FrameProcessor):
         return [m.text for m in mine]
 
     async def _say(self, text: str, why: str = ""):
+        if not why.startswith(("unheard", "quiet voice", "silence", "resume")):
+            self.last_line = text                 # said again, word for word, when his reply was not heard
         self.log.agent_line(text, why)
         logger.info(f"AGENT: {text}")
         await self.push_frame(TTSSpeakFrame(text=text))
@@ -109,6 +125,12 @@ class TezzMaxBrain(FrameProcessor):
         if self.ending:
             return
         self.reprompts += 1
+        if self.free is not None:                       # the not-free questions: asked once more, then the closing line
+            line, end = self.free.silent()
+            await self._say(line, "silence: the not-free question again" if not end else "silence: not-free answers noted")
+            if end:
+                await self._hang_up(self.call_result or "owner silent")
+            return
         if self.reprompts == 1 and self.second:
             await self._say(self._part_line(), "silence 1: the open part again")
         elif self.reprompts == 1 and self.truck_wait:
@@ -410,6 +432,8 @@ class TezzMaxBrain(FrameProcessor):
     def outcome(self) -> dict:
         out = self._outcome()
         out["big_truck"] = self.big_truck
+        if self.free is not None:                       # when and where his truck will be free (the backend keeps it)
+            out["free"] = self.free.result()
         return out
 
     def _outcome(self) -> dict:
@@ -464,7 +488,7 @@ class TezzMaxBrain(FrameProcessor):
             self._cancel_timer()
             self._silence = self.create_task(self._silence_timer())
         if isinstance(frame, TranscriptionFrame) and direction == FrameDirection.DOWNSTREAM:
-            await self._on_owner(frame.text)
+            await self._on_owner(frame.text, bool((frame.result or {}).get("interrupted")) if isinstance(frame.result, dict) else False)
             return
         await self.push_frame(frame, direction)
 
@@ -508,6 +532,10 @@ class TezzMaxBrain(FrameProcessor):
 
     async def _answer(self, intent: str):
         deal, th = self._thread()
+        if intent == "not_free" and not self.second:       # not free now: ask where / when / return load, then close
+            self.call_result = "truck not free now, call again later"
+            await self._free_step(self._last_text, intent)
+            return
         if intent in ENDS_CALL:                           # busy / wrong number / don't call / wants a person
             self.call_result = {"busy": "call_back_later", "wrong_number": "wrong_number",
                                 "dont_call": "do_not_call", "human": "person_requested",
@@ -552,6 +580,50 @@ class TezzMaxBrain(FrameProcessor):
                "payment": "q_payment_advance" if L.payment_terms_days == 0 else "q_payment_days",
                }.get(intent, "q_agent_will_tell")         # commission, number_source, other_detail: a person tells
         await self._say(self._line(key), f"owner asked: {intent}")
+
+    def _repeat_target(self) -> str:
+        """What to say again after "आपकी बात सुनाई नहीं दी": the open question, word for word (the opening offer: short)."""
+        if self.free is not None and self.free.last_q:
+            return self.free.last_q
+        deal, th = self._thread()
+        if not self.second and th is not None and (not self.last_line or self.last_line in self.opening):
+            return self._line("voice_repeat_short")
+        return self.last_line
+
+    async def _unheard(self, text: str = "", why: str = "no words came through") -> bool:
+        """We are not sure what he said (no words, a yes and a no together, a long mixed reply): say so and say the
+        last line again (twice at most; then the usual steps). Returns True when handled."""
+        self.unheard += 1
+        self.doubts += 1
+        if self.doubts > cfg.DOUBT_CALL_MAX:          # a very noisy place: call back later rather than go round
+            self.log.owner_turn(text, [{"step": "noisy_call_back", "why": why, "doubts": self.doubts - 1}],
+                                self._state() if not self.second else {})
+            self.call_result = "noisy place: call back later"
+            await self._say(self.V.get("noisy_call_back", self.V["repeat_give_up"]), "noisy place: call back later")
+            await self._hang_up("too noisy to hear the owner")
+            return True
+        target = self._repeat_target()
+        if self.unheard > 2 or not target:
+            return False
+        self.log.owner_turn(text, [{"step": "unheard", "why": why, "times": self.unheard, "said_again": target}],
+                            self._state() if not self.second else {})
+        await self._say(f"{self.V.get('unheard', 'माफ़ कीजिए, आपकी बात सुनाई नहीं दी। मैंने कहा था:')} {_no_ji(target)}", f"unheard {self.unheard}: said the last line again")
+        return True
+
+    async def _free_step(self, text: str, intent: str | None):
+        """One reply in the not-free questions (the first is the "not free" itself)."""
+        first = self.free is None                       # the first reply was logged already (as the "not_free" intent)
+        if first:
+            self.free = FreeTalk(self.V)
+        line, end = self.free.hear(text, intent)
+        if not first:
+            noted = {k: v for k, v in self.free.result().items()
+                     if v not in ("", None, False, "unknown") and k not in ("owner_words", "at")}
+            self.log.owner_turn(text, [{"step": "not_free", "asked": self.free.asked, "open": self.free.open,
+                                        "noted": noted}], {})
+        await self._say(line, "not free: closing, answers noted" if end else f"not free: asks {self.free.open}")
+        if end:
+            await self._hang_up(self.call_result or "truck not free now")
 
     async def _repeat_offer(self):
         """Owner didn't hear. 1st: the whole opening line. 2nd: short. 3rd: the line is bad, call back later."""
@@ -602,14 +674,96 @@ class TezzMaxBrain(FrameProcessor):
         logger.info(f"MODEL ({time.perf_counter() - t:.1f} s): {r.get('decision', 'no answer')}")
         return r
 
-    async def _on_owner(self, text: str):
+    def _doubt(self, text: str, intent: str | None, decision: str) -> str | None:
+        """Why we can't be sure what he said in the first call (None: sure enough). People talking near him mix their
+        words into his: a yes and a no together, or a long reply with no clear answer in it."""
+        deal, th = self._thread()
+        if self.second or self.free is not None or th is None or intent is not None or not text.strip():
+            return None
+        if yes_and_no(text):
+            return "a yes and a no in one reply"
+        if (len(text.split()) > cfg.DOUBT_MAX_WORDS and decision in ("unclear", "reject")
+                and not is_walkaway(text)):                 # also while his final yes is awaited: a bystander's
+                                                            # "नहीं" in the chatter must not end the call
+            return "a long mixed reply with no clear answer"
+        return None
+
+    async def _pick(self, text: str, why: str) -> str | None:
+        """A long mixed reply: our rules cut out the pieces with important words and say what each means; the model only
+        picks which piece is the owner answering the agent (or none). Returns the piece's words to go on with as his
+        reply, "done" when answered here, or None (not sure: "सुनाई नहीं दी")."""
+        if cfg.QWEN_PICK != "ON":
+            return None
+        cands = pieces(text)
+        if not cands or not self.co.llm.online:
+            return None
+        try:
+            n = await asyncio.wait_for(asyncio.to_thread(self.co.llm.pick_piece, text, self._open_q(),
+                                                         [c["words"] for c in cands]), cfg.LLM_WAIT_SECS)
+        except Exception as e:
+            logger.warning(f"model gave no pick ({type(e).__name__})")
+            n = None
+        got = cands[n - 1] if isinstance(n, int) and 1 <= n <= len(cands) else None
+        deal, th = self._thread()
+        ok = got is not None
+        if ok and got["kind"] == "accept" and th is not None and th.pending is not None:
+            ok = False                      # his final yes ("पक्का?") never comes from a mixed reply: asked again
+        logger.info(f"MODEL pick: {n} of {[c['words'] for c in cands]} -> {got['kind'] if ok else 'not sure'}")
+        self.log.owner_turn(text, [{"step": "model_pick", "why": why, "by": "LLM", "pieces": cands, "pick": n,
+                                    "used": got if ok else None}], self._state())
+        if not ok:
+            return None
+        kind = got["kind"]
+        if kind.startswith("question:") or kind == "not_free":
+            self.unheard = 0
+            await self._answer(kind.split(":", 1)[1] if kind.startswith("question:") else "not_free")
+            return "done"
+        if kind == "reject":                # a "no" picked from chatter does not end the call: yes or no, once
+            self.unheard = 0
+            self.not_understood = max(self.not_understood, 1)
+            await self._not_understood()
+            return "done"
+        return got["core"]                  # accept (leads to "₹X पक्का?") or counter: his own words go on
+
+    async def _resume(self, text: str) -> bool:
+        """The agent was cut off by talk not meant for it ("चाय ले आओ"): say the cut line again. True when handled."""
+        target = self._repeat_target()
+        if not cfg.RESUME_AFTER_FALSE_STOP or self.resumes >= cfg.RESUME_MAX or not target:
+            return False
+        self.resumes += 1
+        self.log.owner_turn(text, [{"step": "resume", "why": "the agent was cut off by talk not meant for it",
+                                    "times": self.resumes, "said_again": target}],
+                            self._state() if not self.second and self.free is None else {})
+        await self._say(f"{self.V.get('resume', 'जी, तो सुनिए:')} {_no_ji(target)}", f"resume {self.resumes}: cut line again")
+        return True
+
+    async def _on_owner(self, text: str, interrupted: bool = False):
         logger.info(f"OWNER: {text}")
         self._last_text = text
         if self.ending:
             return
         self.reprompts = 0
+        if not text.strip():                              # he spoke, but no words came through
+            if await self._unheard(text):
+                return
+        elif interrupted and not meant_for_agent(text):   # the agent stopped for talk that was not meant for it
+            if await self._resume(text):
+                return
         intent = call_intent(text) if text.strip() else None
         decision = classify_reply(text)[0] if text.strip() else "empty"
+        why = self._doubt(text, intent, decision)
+        if why and not why.startswith("a yes and a no"):   # a long mixed reply: the model may find his words in it
+            got = await self._pick(text, why)
+            if got == "done":
+                return
+            if got:
+                text, why = got, None
+                intent, decision = call_intent(text), classify_reply(text)[0]
+        if why:
+            if await self._unheard(text, why):
+                return
+        elif text.strip():
+            self.unheard = 0
         deal, th = self._thread()
         if deal:
             n = companies.mentioned_tonnes(deal.load.company, text)
@@ -620,6 +774,9 @@ class TezzMaxBrain(FrameProcessor):
         if self.second:
             self.log.owner_turn(text, [{"step": "second_call", "part": self.part, "of": len(self.second["groups"])}], {})
             await self._second_owner(text)
+            return
+        if self.free is not None:                         # answering the not-free questions
+            await self._free_step(text, intent)
             return
         if self.truck_wait and intent not in ENDS_CALL and intent not in ("repeat", "stop"):
             self.log.owner_turn(text, [{"step": "truck_answer"}], self._state())

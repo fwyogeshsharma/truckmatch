@@ -14,3 +14,10 @@ __pycache__/
 logs/
 .venv-parler/
 voice/tools/
+
+# Trucks not free now: owners' phone numbers and what they said (truckmatch/availability.py); map answers kept
+data/availability.db
+data/geo_cache.json
+
+# Voice filter model files (VoxLock, 79 MB): downloaded, not in git
+models/

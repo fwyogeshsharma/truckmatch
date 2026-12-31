@@ -19,6 +19,7 @@ everything runs offline for testing. If the model fails, rules and templates are
 """
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
@@ -115,8 +116,14 @@ _REL = {normalize(w) for w in RELATIVE if " " not in w}
 _B = r"[a-z0-9\u0900-\u097f]"
 
 
+@functools.lru_cache(maxsize=None)
+def _word_re(w: str, norm: bool = True) -> re.Pattern:
+    """A whole-word pattern, made once (there are more words than Python's own pattern cache holds)."""
+    return re.compile(rf"(?<!{_B}){re.escape(normalize(w) if norm else w)}(?!{_B})")
+
+
 def _has(low: str, words: list[str]) -> bool:
-    return any(re.search(rf"(?<!{_B}){re.escape(normalize(w))}(?!{_B})", low) for w in words)
+    return any(_word_re(w).search(low) for w in words)
 
 
 def _relative(toks: list[str], a: dict) -> bool:
@@ -126,6 +133,25 @@ def _relative(toks: list[str], a: dict) -> bool:
 
 
 # Owner questions on a phone call (didn't hear, wait, route, tonnes, ...): see owner_queries.py.
+
+
+# A clear yes and a clear no in one reply: with people talking near the owner, one of them is often not his
+# ("हाँ ठीक है भेज दो ... नहीं मुझे नहीं करना"). Not a "no" that is part of an answer: "खाली नहीं", "नहीं हो पाएगा
+# इतने में" (a counter), "है ना" (a tag).
+_CLEAR_YES = ["हां", "हांजी", "जी हां", "ठीक है", "चलेगा", "चलेगी", "पक्का", "भेज दो", "कर दो", "बुक कर दो", "ओके", "डन",
+              "haan", "theek hai", "chalega", "pakka", "bhej do", "kar do", "ok", "okay"]
+_CLEAR_NO = ["नहीं करना", "नहीं चाहिए", "नहीं जाना", "नहीं जाएगी", "नहीं जाएगा", "नहीं भाई", "नहीं जी", "नहीं नहीं",
+             "मना", "मत भेजो", "मत करो", "रहने दो", "कैंसल",
+             "nahi karna", "nahi chahiye", "nahi jana", "nahi bhai", "nahi ji", "nahi nahi", "mat bhejo", "rehne do"]
+
+
+def yes_and_no(text: str) -> bool:
+    """True when one reply says a clear yes and a clear no (or starts with a no and has a yes later)."""
+    low = normalize(text).strip()
+    low = re.sub(r"(?<![a-z0-9\u0900-\u097f])(hai|है)\s+(na|ना)\s*[?.!]*$", r"\1", low)
+    starts_no = bool(re.match(r"(नहीं|नही|nahi|nahin|no)(?![a-z0-9\u0900-\u097f])", low))
+    has_yes = _has(low, _CLEAR_YES)
+    return has_yes and (_has(low, _CLEAR_NO) or starts_no)
 
 
 def classify_reply(text: str) -> tuple[str, float | None]:
@@ -331,14 +357,14 @@ class LLM:
     def online(self):
         return self.local or self.client is not None
 
-    def _ask(self, prompt: str, as_json: bool = False, timeout: float | None = None) -> str:
+    def _ask(self, prompt: str, as_json: bool = False, timeout: float | None = None, max_tokens: int = 300) -> str:
         """One prompt, one answer. Returns "" if the local model can't be reached."""
         if not self.local:
-            r = self.client.messages.create(model=self.model, max_tokens=300,
+            r = self.client.messages.create(model=self.model, max_tokens=max_tokens,
                                             messages=[{"role": "user", "content": prompt}])
             return r.content[0].text
         body = {"model": self.model, "messages": [{"role": "user", "content": prompt}], "stream": False,
-                "think": False, "keep_alive": "30m", "options": {"temperature": 0, "num_predict": 300}}
+                "think": False, "keep_alive": "30m", "options": {"temperature": 0, "num_predict": max_tokens}}
         if as_json:
             body["format"] = "json"
         try:
@@ -366,6 +392,27 @@ class LLM:
             log.warning("question matching failed: %s", e)
             return None
         return found if found in _QUESTIONS else None
+
+    def pick_piece(self, text: str, asked: str, pieces: list[str]) -> int | None:
+        """A reply mixed with people talking near the owner. Our rules cut out the pieces with important words (a yes, a
+        no, a price, a question); the model only says which piece, if any, is the OWNER answering the agent.
+        Returns 1..len(pieces), 0 (none: chatter or not sure), or None (no model / no answer)."""
+        if not self.online or not pieces:
+            return None
+        listed = "\n".join(f"  {i} - {p}" for i, p in enumerate(pieces, 1))
+        prompt = ("Phone call with an Indian truck owner about a freight load. People near him are talking too, so the "
+                  "Hindi transcript mixes his words with their chatter.\n"
+                  f"The agent said: {asked or '-'}\nTranscript: {text}\nPieces of it:\n{listed}\n"
+                  "  0 - none: these are other people's chatter, or you are not sure\n"
+                  "Which ONE piece is the owner answering the agent? "
+                  'Answer as JSON: {"pick": <number>}')
+        try:
+            out = self._ask(prompt, as_json=True, timeout=CALL_TIMEOUT, max_tokens=12)
+            n = int(json.loads(re.search(r"\{.*\}", out, re.S).group(0)).get("pick"))
+        except Exception as e:                       # a call must carry on whatever the model does
+            log.warning("piece picking failed: %s", e)
+            return None
+        return n if 0 <= n <= len(pieces) else None
 
     def match_term(self, text: str, terms: list[str]) -> str | None:
         """Second call: which of the booking terms answers the owner's question? Returns "part:<n>" (0-based), "related"

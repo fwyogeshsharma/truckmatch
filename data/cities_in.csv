@@ -1,0 +1,196 @@
+key,hi,aliases,kind,state,lat,lon
+lucknow,लखनऊ,lakhnau|लखनउ|लखनौ,city,UP,26.847,80.947
+kanpur,कानपुर,cawnpore|kanpur nagar|कानपूर|कानपुर नगर,city,UP,26.449,80.331
+kanpur dehat,कानपुर देहात,कानपुर देहात|akbarpur,city,UP,26.43,79.96
+agra,आगरा,,city,UP,27.177,78.008
+varanasi,वाराणसी,banaras|benares|kashi|बनारस|काशी,city,UP,25.317,82.974
+prayagraj,प्रयागराज,allahabad|इलाहाबाद,city,UP,25.435,81.846
+gorakhpur,गोरखपुर,,city,UP,26.76,83.373
+bareilly,बरेली,,city,UP,28.367,79.43
+meerut,मेरठ,,city,UP,28.984,77.706
+aligarh,अलीगढ़,,city,UP,27.883,78.078
+moradabad,मुरादाबाद,,city,UP,28.839,78.773
+jhansi,झांसी,झाँसी,city,UP,25.448,78.568
+mathura,मथुरा,,city,UP,27.492,77.674
+firozabad,फिरोजाबाद,,city,UP,27.151,78.396
+saharanpur,सहारनपुर,,city,UP,29.964,77.546
+muzaffarnagar,मुजफ्फरनगर,,city,UP,29.473,77.708
+ayodhya,अयोध्या,faizabad|फैजाबाद,city,UP,26.799,82.204
+sitapur,सीतापुर,,city,UP,27.567,80.682
+hardoi,हरदोई,,city,UP,27.396,80.131
+unnao,उन्नाव,,city,UP,26.547,80.488
+sandila,संडीला,संडिला|sandeela,city,UP,27.069,80.515
+barabanki,बाराबंकी,,city,UP,26.927,81.183
+rae bareli,रायबरेली,raebareli|rae bareilly|राय बरेली,city,UP,26.23,81.233
+sultanpur,सुल्तानपुर,,city,UP,26.264,82.072
+azamgarh,आजमगढ़,,city,UP,26.068,83.184
+mirzapur,मिर्जापुर,,city,UP,25.146,82.569
+etawah,इटावा,,city,UP,26.785,79.015
+mainpuri,मैनपुरी,,city,UP,27.235,79.024
+shahjahanpur,शाहजहांपुर,शाहजहाँपुर,city,UP,27.883,79.912
+lakhimpur,लखीमपुर,lakhimpur kheri|लखीमपुर खीरी,city,UP,27.948,80.778
+bahraich,बहराइच,,city,UP,27.574,81.596
+gonda,गोंडा,,city,UP,27.134,81.962
+banda,बांदा,बाँदा,city,UP,25.476,80.335
+fatehpur,फतेहपुर,,city,UP,25.93,80.813
+kannauj,कन्नौज,,city,UP,27.055,79.919
+farrukhabad,फर्रुखाबाद,,city,UP,27.39,79.58
+ghazipur,गाजीपुर,,city,UP,25.578,83.578
+ballia,बलिया,,city,UP,25.76,84.149
+deoria,देवरिया,,city,UP,26.502,83.78
+budaun,बदायूं,badaun|बदायूँ,city,UP,28.038,79.127
+rampur,रामपुर,,city,UP,28.81,79.026
+bulandshahr,बुलंदशहर,,city,UP,28.407,77.849
+hapur,हापुड़,,city,UP,28.73,77.776
+noida,नोएडा,नोयडा,city,UP,28.535,77.391
+greater noida,ग्रेटर नोएडा,,city,UP,28.474,77.504
+ghaziabad,गाज़ियाबाद,गाजियाबाद,city,UP,28.669,77.454
+delhi,दिल्ली,new delhi|ncr|dilli|नई दिल्ली|देहली|डेल्ही,city,Delhi,28.704,77.102
+gurgaon,गुड़गांव,gurugram|गुरुग्राम|गुड़गाँव,city,Haryana,28.459,77.027
+manesar,मानेसर,,city,Haryana,28.358,76.938
+faridabad,फरीदाबाद,,city,Haryana,28.408,77.318
+panipat,पानीपत,,city,Haryana,29.391,76.963
+sonipat,सोनीपत,sonepat,city,Haryana,28.993,77.016
+karnal,करनाल,,city,Haryana,29.686,76.99
+ambala,अंबाला,अम्बाला,city,Haryana,30.378,76.776
+hisar,हिसार,hissar,city,Haryana,29.149,75.722
+rohtak,रोहतक,,city,Haryana,28.895,76.606
+rewari,रेवाड़ी,,city,Haryana,28.199,76.619
+bahadurgarh,बहादुरगढ़,,city,Haryana,28.692,76.935
+ludhiana,लुधियाना,,city,Punjab,30.901,75.857
+amritsar,अमृतसर,,city,Punjab,31.634,74.872
+jalandhar,जालंधर,jullundur,city,Punjab,31.326,75.576
+patiala,पटियाला,,city,Punjab,30.34,76.386
+bathinda,बठिंडा,bhatinda|भटिंडा,city,Punjab,30.211,74.946
+mohali,मोहाली,,city,Punjab,30.704,76.717
+rajpura,राजपुरा,,city,Punjab,30.484,76.594
+chandigarh,चंडीगढ़,,city,Chandigarh,30.733,76.779
+baddi,बद्दी,,city,Himachal,30.958,76.791
+shimla,शिमला,,city,Himachal,31.105,77.173
+jammu,जम्मू,,city,J&K,32.727,74.857
+srinagar,श्रीनगर,,city,J&K,34.084,74.797
+dehradun,देहरादून,,city,Uttarakhand,30.317,78.032
+haridwar,हरिद्वार,,city,Uttarakhand,29.946,78.164
+rudrapur,रुद्रपुर,,city,Uttarakhand,28.98,79.4
+haldwani,हल्द्वानी,,city,Uttarakhand,29.219,79.513
+kashipur,काशीपुर,,city,Uttarakhand,29.213,78.956
+jaipur,जयपुर,,city,Rajasthan,26.912,75.787
+jodhpur,जोधपुर,,city,Rajasthan,26.238,73.024
+udaipur,उदयपुर,,city,Rajasthan,24.585,73.712
+kota,कोटा,,city,Rajasthan,25.213,75.865
+ajmer,अजमेर,,city,Rajasthan,26.449,74.639
+bikaner,बीकानेर,,city,Rajasthan,28.022,73.312
+alwar,अलवर,,city,Rajasthan,27.553,76.635
+bhilwara,भीलवाड़ा,,city,Rajasthan,25.347,74.64
+sikar,सीकर,,city,Rajasthan,27.609,75.14
+bhiwadi,भिवाड़ी,,city,Rajasthan,28.21,76.86
+kishangarh,किशनगढ़,,city,Rajasthan,26.59,74.854
+chittorgarh,चित्तौड़गढ़,,city,Rajasthan,24.879,74.629
+neemrana,नीमराना,,city,Rajasthan,27.988,76.385
+indore,इंदौर,,city,MP,22.72,75.858
+bhopal,भोपाल,,city,MP,23.26,77.413
+gwalior,ग्वालियर,,city,MP,26.218,78.183
+jabalpur,जबलपुर,,city,MP,23.181,79.987
+ujjain,उज्जैन,,city,MP,23.179,75.785
+satna,सतना,,city,MP,24.6,80.832
+rewa,रीवा,,city,MP,24.53,81.296
+pithampur,पीथमपुर,,city,MP,22.611,75.68
+dewas,देवास,,city,MP,22.966,76.053
+katni,कटनी,,city,MP,23.835,80.394
+raipur,रायपुर,,city,Chhattisgarh,21.251,81.63
+bhilai,भिलाई,,city,Chhattisgarh,21.209,81.428
+durg,दुर्ग,,city,Chhattisgarh,21.19,81.284
+bilaspur,बिलासपुर,,city,Chhattisgarh,22.08,82.14
+patna,पटना,,city,Bihar,25.594,85.138
+muzaffarpur,मुजफ्फरपुर,,city,Bihar,26.12,85.385
+bhagalpur,भागलपुर,,city,Bihar,25.244,86.972
+ranchi,रांची,राँची,city,Jharkhand,23.344,85.31
+jamshedpur,जमशेदपुर,tatanagar|टाटानगर,city,Jharkhand,22.805,86.203
+dhanbad,धनबाद,,city,Jharkhand,23.795,86.43
+bokaro,बोकारो,,city,Jharkhand,23.669,86.151
+kolkata,कोलकाता,calcutta|howrah|कलकत्ता|हावड़ा,city,Bengal,22.573,88.364
+durgapur,दुर्गापुर,,city,Bengal,23.52,87.312
+asansol,आसनसोल,,city,Bengal,23.684,86.983
+haldia,हल्दिया,,city,Bengal,22.025,88.059
+siliguri,सिलीगुड़ी,,city,Bengal,26.727,88.395
+bhubaneswar,भुवनेश्वर,,city,Odisha,20.296,85.825
+cuttack,कटक,,city,Odisha,20.462,85.883
+rourkela,राउरकेला,,city,Odisha,22.26,84.854
+guwahati,गुवाहाटी,,city,Assam,26.144,91.736
+ahmedabad,अहमदाबाद,amdavad|अमदाबाद,city,Gujarat,23.023,72.571
+surat,सूरत,,city,Gujarat,21.17,72.831
+vadodara,वडोदरा,baroda|बड़ौदा,city,Gujarat,22.307,73.181
+rajkot,राजकोट,,city,Gujarat,22.303,70.802
+vapi,वापी,,city,Gujarat,20.371,72.905
+morbi,मोरबी,,city,Gujarat,22.817,70.837
+gandhinagar,गांधीनगर,,city,Gujarat,23.216,72.637
+bharuch,भरूच,,city,Gujarat,21.705,72.998
+ankleshwar,अंकलेश्वर,,city,Gujarat,21.626,73.015
+jamnagar,जामनगर,,city,Gujarat,22.47,70.058
+bhavnagar,भावनगर,,city,Gujarat,21.764,72.152
+gandhidham,गांधीधाम,kandla|कांडला,city,Gujarat,23.075,70.133
+mundra,मुंद्रा,,city,Gujarat,22.839,69.722
+mehsana,मेहसाणा,,city,Gujarat,23.588,72.369
+halol,हालोल,,city,Gujarat,22.503,73.471
+sanand,साणंद,,city,Gujarat,22.992,72.381
+mumbai,मुंबई,bombay|बंबई|बम्बई|बॉम्बे|मुम्बई,city,Maharashtra,19.076,72.878
+navi mumbai,नवी मुंबई,taloja|तलोजा,city,Maharashtra,19.033,73.03
+jnpt,जेएनपीटी,nhava sheva|न्हावा शेवा|उरण|uran,city,Maharashtra,18.95,72.95
+thane,ठाणे,,city,Maharashtra,19.218,72.978
+bhiwandi,भिवंडी,bhivandi|भिवण्डी,city,Maharashtra,19.296,73.063
+pune,पुणे,poona|पूना,city,Maharashtra,18.52,73.857
+chakan,चाकण,,city,Maharashtra,18.76,73.863
+nashik,नासिक,nasik|नाशिक,city,Maharashtra,19.998,73.79
+nagpur,नागपुर,नागपूर,city,Maharashtra,21.146,79.088
+aurangabad,औरंगाबाद,chhatrapati sambhajinagar|संभाजीनगर,city,Maharashtra,19.876,75.343
+kolhapur,कोल्हापुर,,city,Maharashtra,16.705,74.243
+solapur,सोलापुर,,city,Maharashtra,17.66,75.906
+amravati,अमरावती,,city,Maharashtra,20.937,77.779
+akola,अकोला,,city,Maharashtra,20.7,77.008
+jalgaon,जलगांव,जलगाँव,city,Maharashtra,21.007,75.563
+latur,लातूर,,city,Maharashtra,18.408,76.56
+ahmednagar,अहमदनगर,,city,Maharashtra,19.095,74.749
+satara,सतारा,,city,Maharashtra,17.68,74.018
+sangli,सांगली,,city,Maharashtra,16.852,74.581
+chandrapur,चंद्रपुर,,city,Maharashtra,19.962,79.296
+goa,गोवा,,city,Goa,15.3,74.124
+bengaluru,बेंगलुरु,bangalore|blr|बैंगलोर|बेंगलोर|बंगलौर,city,Karnataka,12.972,77.595
+hosur,होसुर,,city,Tamil Nadu,12.74,77.825
+mysuru,मैसूर,mysore,city,Karnataka,12.296,76.639
+hubli,हुबली,hubballi,city,Karnataka,15.365,75.124
+belgaum,बेलगाम,belagavi,city,Karnataka,15.85,74.498
+mangaluru,मैंगलोर,mangalore,city,Karnataka,12.914,74.856
+chennai,चेन्नई,madras|मद्रास|sriperumbudur,city,Tamil Nadu,13.083,80.271
+coimbatore,कोयंबटूर,,city,Tamil Nadu,11.017,76.956
+madurai,मदुरै,,city,Tamil Nadu,9.925,78.12
+tirupur,तिरुपुर,tiruppur,city,Tamil Nadu,11.108,77.341
+salem,सेलम,,city,Tamil Nadu,11.664,78.146
+trichy,त्रिची,tiruchirappalli,city,Tamil Nadu,10.79,78.705
+hyderabad,हैदराबाद,hyd|secunderabad|सिकंदराबाद,city,Telangana,17.385,78.487
+warangal,वारंगल,,city,Telangana,17.968,79.594
+visakhapatnam,विशाखापत्तनम,vizag|वाइज़ैग|विजाग,city,Andhra,17.687,83.218
+vijayawada,विजयवाड़ा,,city,Andhra,16.506,80.648
+nellore,नेल्लोर,,city,Andhra,14.443,79.987
+tirupati,तिरुपति,,city,Andhra,13.629,79.419
+kochi,कोच्चि,cochin|कोचीन,city,Kerala,9.931,76.267
+thiruvananthapuram,तिरुवनंतपुरम,trivandrum,city,Kerala,8.524,76.936
+uttar pradesh,उत्तर प्रदेश,up|यूपी,state,,,
+punjab,पंजाब,,state,,,
+haryana,हरियाणा,,state,,,
+rajasthan,राजस्थान,,state,,,
+gujarat,गुजरात,,state,,,
+maharashtra,महाराष्ट्र,,state,,,
+madhya pradesh,मध्य प्रदेश,mp|एमपी,state,,,
+bihar,बिहार,,state,,,
+west bengal,बंगाल,bengal|पश्चिम बंगाल,state,,,
+odisha,ओडिशा,orissa|उड़ीसा,state,,,
+jharkhand,झारखंड,,state,,,
+chhattisgarh,छत्तीसगढ़,,state,,,
+uttarakhand,उत्तराखंड,,state,,,
+himachal,हिमाचल,himachal pradesh,state,,,
+karnataka,कर्नाटक,,state,,,
+tamil nadu,तमिलनाडु,,state,,,
+telangana,तेलंगाना,,state,,,
+andhra pradesh,आंध्र,andhra|आंध्र प्रदेश,state,,,
+kerala,केरल,,state,,,
+assam,असम,,state,,,

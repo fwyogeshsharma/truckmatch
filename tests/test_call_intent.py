@@ -37,7 +37,7 @@ CASES = {
 
 # Normal replies to the offer: these must go to the price rules untouched.
 REPLIES = ["गाड़ी खाली है", "आज नहीं", "लोड नहीं चाहिए", "लोड ठीक है", "हाँ चलेगा", "नहीं", "नहीं चाहिए", "सत्तर हज़ार लगेगा", "हैलो, सत्तर हज़ार लगेगा", "theek hai", "हाँ पक्का",
-           "बहत्तर हज़ार से कम नहीं होगा", "रेट ठीक है", "रेट कम है", "भाड़ा बढ़ाओ", "गाड़ी खाली नहीं है", "ठीक है",
+           "बहत्तर हज़ार से कम नहीं होगा", "रेट ठीक है", "रेट कम है", "भाड़ा बढ़ाओ", "ठीक है",
            "हा चले गया", "कितना टन है, सत्तर हज़ार लगेगा", ""]
 
 
@@ -50,6 +50,11 @@ def test_owner_queries():
 def test_real_replies_are_not_queries():
     for t in REPLIES:
         assert call_intent(t) is None, f"{t!r}: got {call_intent(t)}"
+
+
+def test_truck_not_free_is_not_a_plain_no():
+    """"गाड़ी खाली नहीं है" starts the not-free questions (where / when free / return load), not a plain no."""
+    assert call_intent("गाड़ी खाली नहीं है") == "not_free"
 
 
 def test_which_truck_is_not_who_is_calling():

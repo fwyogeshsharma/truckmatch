@@ -30,7 +30,12 @@ LOADING_TIME = dtime(9, 0)                  # the load has a pickup date only: l
 CHECKIN_AFTER_LOADING_H = 7                 # the first check-in call: 7 hours after loading
 SHORT_TRIP_H = 5                            # a trip under this many hours ...
 SHORT_TRIP_AFTER_BOOKING_H = 12             # ... is called this many hours after it was booked
-TRUCK_KPH = float(os.environ.get("TRUCK_AVG_KPH", 40))     # a loaded truck's average road speed, stops included
+TRUCK_KPH = float(os.environ.get("TRUCK_AVG_KPH", 40))     # a loaded truck's average speed while it is moving
+# A truck does not drive round the clock: about 10 hours a day (~400 km), then the driver rests. Indian trucks cover about
+# 250-300 km per calendar day (KPMG 2026, IIM-A); drivers report up to ~417 km (SaveLIFE 2020). See
+# docs/truck-availability-research.md. Below one day's driving, the time is simply km / speed.
+DRIVE_H_PER_DAY = float(os.environ.get("TRUCK_DRIVE_HOURS_PER_DAY", 10))        # central guess: ~400 km a day
+DRIVE_H_FAST, DRIVE_H_SLOW = 11.25, 7.5                     # ~450 km a day (earliest) / ~300 km a day (latest), at 40 km/h
 UA = {"User-Agent": "TruckMatch/1.0 (freight check-in)"}
 NOMINATIM = os.environ.get("NOMINATIM_URL", "https://nominatim.openstreetmap.org")
 OSRM = os.environ.get("OSRM_URL", "https://router.project-osrm.org")
@@ -114,8 +119,18 @@ def road(a, b) -> dict | None:
         return None
 
 
-def truck_hours(km: float) -> float:
-    return km / TRUCK_KPH
+def truck_hours(km: float, drive_h_per_day: float | None = None) -> float:
+    """Hours from leaving to arriving: driving at TRUCK_KPH, about DRIVE_H_PER_DAY hours a day, the rest of each day resting.
+    200 km -> 5 h; 400 km -> 10 h; 800 km -> 34 h (two days' driving, one night's rest); 1400 km -> about 3 days."""
+    per_day = drive_h_per_day or DRIVE_H_PER_DAY
+    drive = max(km, 0.0) / TRUCK_KPH
+    rests = max(math.ceil(drive / per_day - 1e-9) - 1, 0)    # nights stopped between the days of driving
+    return drive + rests * (24 - per_day)
+
+
+def truck_hours_window(km: float) -> tuple[float, float, float]:
+    """(earliest, likely, latest) hours for the trip: ~450 / ~400 / ~300 km a day of driving."""
+    return truck_hours(km, DRIVE_H_FAST), truck_hours(km), truck_hours(km, DRIVE_H_SLOW)
 
 
 def trip_route(origin: str, destination: str) -> dict:
@@ -128,8 +143,18 @@ def trip_route(origin: str, destination: str) -> dict:
         km, pts, src = r["km"], r["points"], "road"
     else:
         km, pts, src = (geo.road_km(origin, destination) or haversine(a, b) * geo.ROAD_FACTOR), [a, b], "estimate"
+    early, likely, late = truck_hours_window(km)
     return {"from": origin.title(), "to": destination.title(), "a": a, "b": b, "km": round(km, 1),
-            "hours": round(truck_hours(km), 1), "points": _thin(pts), "source": src}
+            "hours": round(likely, 1), "hours_early": round(early, 1), "hours_late": round(late, 1),
+            "points": _thin(pts), "source": src}
+
+
+def duration_words(hours: float) -> str:
+    """"about 7 hours" / "about 1.5 days" (a trip of a day or more is told in days)."""
+    if hours < 24:
+        return f"about {hours:.0f} hours"
+    days = round(hours / 24 * 2) / 2
+    return f"about {days:g} day" + ("" if days == 1 else "s")
 
 
 def _thin(points: list, limit: int = 600) -> list:

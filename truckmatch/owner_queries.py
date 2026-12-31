@@ -10,7 +10,7 @@ and add every new phrase to tests/test_call_intent.py.
 import re
 
 from .hindi import amounts, normalize
-from .llm import _B, _has, classify_reply, is_walkaway
+from .llm import _B, _has, _word_re, classify_reply, is_walkaway
 
 # ---------------------------------------------------------------- the call itself
 # Didn't hear: say the offer again. ("सुनाई नहीं" holds a नहीं that is not a no.)
@@ -125,13 +125,22 @@ NOT_FREE = ["khali hogi", "khali hoga", "khali ho jayegi", "khali ho jaegi", "kh
             "next week",
             "खाली होगी", "खाली होगा", "खाली हो जाएगी", "खाली हो जायेगी", "खाली हो जाएगा", "कल खाली", "फ्री होगी",
             "फ्री होगा", "फ्री हो जाएगी", "गाडी लोड है", "गाडी भरी", "चल रही है", "ट्रिप पर", "ट्रिप पे",
-            "रास्ते में है", "परसों", "दो दिन बाद", "तीन दिन बाद", "अगले हफ्ते", "अगले सप्ताह", "नेक्स्ट वीक"]
+            "रास्ते में है", "परसों", "दो दिन बाद", "तीन दिन बाद", "अगले हफ्ते", "अगले सप्ताह", "नेक्स्ट वीक",
+            # the truck is busy / in the garage / has no driver: the call goes on with 2-3 short questions (free_words.py)
+            "khali nahi", "khali nahin", "free nahi", "lagi hui", "lagi hai", "maal bhara", "loading chal", "unloading",
+            "line me khadi", "garage me", "workshop me", "driver nahi", "driver chhutti", "doosri party", "dusri party",
+            "खाली नहीं", "खाली नही", "फ्री नहीं", "लगी हुई", "लगी है", "माल भरा", "भरी हुई", "लोडिंग चल", "लोडिंग पे", "लोडिंग में",
+            "अनलोडिंग", "लाइन में खड़ी", "गैराज में", "वर्कशॉप में", "ड्राइवर नहीं", "ड्राइवर छुट्टी", "दूसरी पार्टी", "बुक हो गई",
+            "बेच दी", "driver ghar", "ड्राइवर घर", "ड्राइवर गांव", "ड्राइवर भाग",
+            "hafte bhar", "ek hafta", "हफ्ते भर", "हफ्तेभर", "एक हफ्ता", "एक हफ्ते"]
+# "5 तारीख को खाली होगी": the figure is a date, not a price
+NOT_FREE_DATE = ["tarikh", "tareekh", "din baad", "din me", "din mein", "तारीख", "तारिख", "दिन बाद", "दिन में"]
 ENDS_CALL = {"dont_call", "wrong_number", "human", "busy", "unreachable", "not_free"}
 
 
 def _hit(low: str, raw: str, words: list[str]) -> bool:
     # raw as well: normalize() turns "रु" (rupee) into a space, which breaks words like "रुको"
-    return _has(low, words) or any(re.search(rf"(?<!{_B}){re.escape(w)}(?!{_B})", raw) for w in words)
+    return _has(low, words) or any(_word_re(w, False).search(raw) for w in words)
 
 
 def call_intent(text: str) -> str | None:
@@ -153,6 +162,8 @@ def call_intent(text: str) -> str | None:
         return "repeat"
     if _hit(low, raw, NOT_FOLLOWED):                      # "समझ नहीं आया": the नहीं here is not a no
         return "purpose"
+    if _hit(low, raw, NOT_FREE) and _hit(low, raw, NOT_FREE_DATE) and not _hit(low, raw, QWORD):
+        return "not_free"                                 # "5 तारीख को खाली होगी": 5 is a date, not ₹5,000
     if any(a["value"] >= 1000 and not a["negated"] for a in amounts(text)):
         return None                                       # he named a price: that is a reply, negotiate on it
     decision, _ = classify_reply(text)

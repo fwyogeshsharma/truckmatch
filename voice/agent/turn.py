@@ -17,6 +17,7 @@ The rules are the ones tested on Hindi phone audio (docs/call-manager-research.m
 All timing runs on the audio clock (the transport streams audio continuously, silence included).
 """
 import asyncio
+import re
 import time
 
 import numpy as np
@@ -31,8 +32,12 @@ from truckmatch.hindi import sounds_unfinished
 from truckmatch.llm import classify_reply
 from truckmatch.owner_queries import call_intent
 from voice import call_settings as cfg
+from voice.agent.barge import meant_for_agent
 from voice.agent.clients import Ears, to_16k
 from voice.agent.frames import OwnerSpeechFrame, QuietSpeechFrame
+
+
+GREETING = re.compile(r"हैलो|हेलो|हलो|hello|नमस्ते|नमस्कार|हाँ जी|हां जी|जी बोलिए|हाँ बोलिए|हां बोलिए|कौन")
 
 
 class HindiTurnTaker(FrameProcessor):
@@ -44,6 +49,8 @@ class HindiTurnTaker(FrameProcessor):
         self.turn_model = LocalSmartTurnAnalyzerV3(sample_rate=16000)   # bundled smart-turn-v3.2-cpu.onnx
         self.turn_model.set_sample_rate(16000)
         self._pending = b""
+        self.voice_filter = None               # VoxLock (cfg.VOXLOCK = "ON"): cleans the owner's audio before the VAD
+        self._raw = b""                        # audio waiting to be cleaned (cfg.VOXLOCK_CHUNK_MS at a time)
         self._reset_turn()
         self.bot_speaking = False
         self._check: asyncio.Task | None = None
@@ -56,6 +63,7 @@ class HindiTurnTaker(FrameProcessor):
         self.quiet_streak = 0                  # quiet turns ignored in a row
         self.ignored_quiet = 0                 # turns dropped as someone else's (much quieter) voice
         self.empty_turns = 0                   # speech the ears turned into no words
+        self.pickup_hello: float | None = None  # level of his greeting over the opening, if one was heard
         self.forced_turns = 0                  # turns ended at MAX_TURN_HARD_SECS with no pause (talk all around)
         self.floor = []                        # loudness (dBFS) of non-speech chunks while the agent is silent
         self.bot_chunks = self.bot_voiced = 0  # chunks while the agent talks / of them, speech on the line
@@ -79,6 +87,10 @@ class HindiTurnTaker(FrameProcessor):
         self.turn_levels = []          # the 0.3 s loudness of each speech chunk taken in this turn (see _finish)
         self.forced = False            # no pause for MAX_TURN_HARD_SECS: checked and answered without one
         self.told_speaking = 0.0       # seconds into the turn when the brain was last told "still speaking"
+        self.barge_checks = 0          # talk over the agent turned into words this turn (BARGE_WORD_CHECK)
+        self.barge_next = 0.0          # speech seconds at which the next of those checks may start
+        self.barge_task: asyncio.Task | None = None
+        self.turn_serial = getattr(self, "turn_serial", 0) + 1   # a check that finishes late knows its turn
 
     # ------------------------------------------------------------------ frames
     async def process_frame(self, frame: Frame, direction: FrameDirection):
@@ -87,6 +99,9 @@ class HindiTurnTaker(FrameProcessor):
             self.sr = frame.audio_in_sample_rate or 16000
             self.vad = SileroVADAnalyzer(sample_rate=self.sr)
             self.vad.set_sample_rate(self.sr)
+            if cfg.VOXLOCK == "ON" and self.voice_filter is None:
+                from voice.agent.voice_filter import VoiceFilter
+                self.voice_filter = VoiceFilter(self.sr)
             self.chunk_bytes = self.vad.num_frames_required() * 2
             self.chunk_secs = self.vad.num_frames_required() / self.sr
             # Wake the ears up now: their first request is slow (3 s seen), the owner's first answer must not be.
@@ -96,6 +111,17 @@ class HindiTurnTaker(FrameProcessor):
             # The owner went on talking while the agent's answer was being prepared ("सत्तर… हज़ार"): the agent
             # must not talk over him. Stop it; his new words become the next turn.
             if self.in_turn and self.barge_in and not self.interrupted and self.speech_total >= cfg.VAD_START_SECS:
+                if cfg.BARGE_WORD_CHECK:
+                    # People talk around him all the time: the agent stops only if the talk is meant for it
+                    # ("सत्तर… हज़ार" yes, "चाय ले आओ" no). The words are checked while the agent starts its line.
+                    await self.push_frame(frame, direction)
+                    level = float(np.percentile(self.turn_levels, cfg.BARGE_LEVEL)) if self.turn_levels else -120.0
+                    if (not self._too_quiet(level, cfg.BARGE_BELOW_OWNER_DB if self.owner_db is not None else None)
+                            and (self.barge_task is None or self.barge_task.done())):
+                        self.barge_checks += 1
+                        self.barge_next = self.speech_total + cfg.BARGE_RECHECK_SECS
+                        self.barge_task = self.create_task(self._barge_check(bytes(self.turn_audio), self.turn_serial))
+                    return
                 self.interrupted = True
                 logger.info("owner was still talking when the agent started: agent stops")
                 await self.push_frame(frame, direction)
@@ -111,6 +137,12 @@ class HindiTurnTaker(FrameProcessor):
     async def _on_audio(self, pcm: bytes):
         if self.vad is None:
             return
+        if self.voice_filter is not None:            # other voices turned down first (in a thread: CPU work)
+            self._raw += pcm
+            n = int(cfg.VOXLOCK_CHUNK_MS / 1000 * self.sr) * 2
+            if len(self._raw) < n:
+                return
+            pcm, self._raw = await asyncio.to_thread(self.voice_filter.run, self._raw), b""
         self._pending += pcm
         while len(self._pending) >= self.chunk_bytes:
             chunk, self._pending = self._pending[:self.chunk_bytes], self._pending[self.chunk_bytes:]
@@ -174,7 +206,9 @@ class HindiTurnTaker(FrameProcessor):
         return {"noisy": self.noisy(), "ignored_quiet_turns": self.ignored_quiet, "empty_turns": self.empty_turns, "no_pause_turns": self.forced_turns,
                 "background_talk": self.background_talk(),
                 "noise_floor_dbfs": round(floor, 1) if floor is not None else None,
-                "owner_voice_dbfs": round(self.owner_db, 1) if self.owner_db is not None else None}
+                "owner_voice_dbfs": round(self.owner_db, 1) if self.owner_db is not None else None,
+                "voxlock": cfg.VOXLOCK,
+                "voice_filter_speed": round(self.voice_filter.speed(), 2) if getattr(self, "voice_filter", None) else None}
 
     async def _on_chunk(self, chunk: bytes, speech: bool):
         dt = self.chunk_secs
@@ -236,11 +270,16 @@ class HindiTurnTaker(FrameProcessor):
                 logger.info(f"no pause for {cfg.MAX_TURN_HARD_SECS:.0f} s: turn checked without one")
                 self.check_gen += 1
                 self._check = self.create_task(self._run_check(bytes(self.turn_audio), self.check_gen))
-            if (self.bot_speaking and self.barge_in and not self.interrupted
-                    and self.speech_total >= cfg.MIN_INTERRUPTION_SECS and not self._too_quiet(self.turn_peak_db)):
-                self.interrupted = True
-                logger.info("owner interrupted the agent")
-                await self.broadcast_interruption()
+            if self.bot_speaking and self.barge_in and not self.interrupted and self._may_interrupt():
+                if not cfg.BARGE_WORD_CHECK:
+                    self.interrupted = True
+                    logger.info("owner interrupted the agent")
+                    await self.broadcast_interruption()
+                elif ((self.barge_task is None or self.barge_task.done()) and self.barge_checks < cfg.BARGE_MAX_CHECKS
+                      and self.speech_total >= self.barge_next):
+                    self.barge_checks += 1
+                    self.barge_next = self.speech_total + cfg.BARGE_RECHECK_SECS
+                    self.barge_task = self.create_task(self._barge_check(bytes(self.turn_audio), self.turn_serial))
             return
 
         self.speech_run = 0.0
@@ -254,12 +293,47 @@ class HindiTurnTaker(FrameProcessor):
             logger.warning("turn check timed out")
             await self._finish()
 
+    def _may_interrupt(self) -> bool:
+        """Talk over the agent long and loud enough to stop it. Loudness: the steady level of this talk (not its one
+        loudest 32 ms chunk), within BARGE_BELOW_OWNER_DB of the owner. Before his level is known: longer talk."""
+        known = self.owner_db is not None
+        if self.speech_total < (cfg.MIN_INTERRUPTION_SECS if known else cfg.MIN_INTERRUPTION_SECS_FIRST):
+            return False
+        level = float(np.percentile(self.turn_levels, cfg.BARGE_LEVEL)) if self.turn_levels else self.turn_peak_db
+        return not self._too_quiet(level, cfg.BARGE_BELOW_OWNER_DB if known else None)
+
+    async def _barge_check(self, audio: bytes, serial: int):
+        """The talk over the agent, in words: the agent stops only for words meant for it (voice/agent/barge.py)."""
+        t = time.perf_counter()
+        text, _ = await self.ears.hear(audio, self.sr)
+        meant = meant_for_agent(text)
+        logger.info(f"talk over the agent ({time.perf_counter() - t:.2f} s): '{text}' -> "
+                    f"{'meant for the agent: stop' if meant else 'not for the agent: go on'}")
+        if meant and serial == self.turn_serial and self.in_turn and self.bot_speaking and not self.interrupted:
+            self.interrupted = True
+            logger.info("owner interrupted the agent")
+            await self.broadcast_interruption()
+
     async def _run_check(self, audio: bytes, gen: int):
         a16 = np.frombuffer(to_16k(audio, self.sr), np.int16).astype(np.float32) / 32768.0
         t = time.perf_counter()
         turn_p = (await asyncio.to_thread(self.turn_model._predict_endpoint, a16))["probability"] \
             if cfg.SMART_TURN_ENABLED else 1.0
         text, stt_secs = await self.ears.hear(audio, self.sr)
+        retried = False
+        n_words = len(text.split())
+        empty = not text.strip() and self.speech_total >= cfg.STT_RETRY_MIN_SPEECH_SECS
+        few = (n_words and self.speech_total >= cfg.STT_FEW_WORDS_MIN_SPEECH_SECS
+               and n_words / self.speech_total < cfg.STT_FEW_WORDS_PER_SEC)
+        if cfg.STT_EMPTY_RETRY and (empty or few) and gen == self.check_gen:
+            # He spoke but the ears gave nothing / too few words: the same audio once more with silence around it.
+            pad = b"\0\0" * int(cfg.STT_RETRY_PAD_SECS * self.sr)
+            again, more = await self.ears.hear(pad + audio + pad, self.sr)
+            stt_secs += more
+            retried = True
+            logger.info(f"ears heard {'nothing' if empty else repr(text)}: padded and sent again -> '{again}'")
+            if len(again.split()) > n_words:
+                text = again
         unfinished = sounds_unfinished(text)
         decision, amount = classify_reply(text)
         # The words already make a complete answer (yes / no / a price): no need to wait for Smart Turn.
@@ -278,7 +352,7 @@ class HindiTurnTaker(FrameProcessor):
             hold = cfg.MAX_TURN_WAIT_SECS
         info = {"smart_turn_p": round(turn_p, 2), "sounds_unfinished": unfinished, "text_complete": text_complete,
                 "hold_secs": hold, "long_turn": long_turn,
-                "stt_secs": round(stt_secs, 2), "check_secs": round(time.perf_counter() - t, 2)}
+                "stt_secs": round(stt_secs, 2), "check_secs": round(time.perf_counter() - t, 2), "stt_retry": retried}
         logger.info(f"turn check: '{text}' {info}")
         if gen == self.check_gen and self.in_turn:
             self.result = (gen, text, hold, info)
@@ -299,7 +373,12 @@ class HindiTurnTaker(FrameProcessor):
                     owner_dbfs=round(self.owner_db, 1) if self.owner_db is not None else None)
         self._reset_turn()
         if over_bot:                                      # "haan"/"hmm" while the agent talked: ignore
-            logger.info(f"ignored short speech over the agent: '{text}'")
+            if (self.owner_db is None and self.pickup_hello is None and text.strip()
+                    and GREETING.search(text) and level >= cfg.MIN_SPEECH_DBFS):
+                self.pickup_hello = level                 # his "हैलो" at pickup: the first guess of his voice level
+                self.owner_levels, self.owner_db = [level], level
+                logger.info(f"owner's level from his greeting over the agent: {level:.1f} dBFS")
+            logger.info(f"ignored speech over the agent: '{text}'")
             return
         if self._too_quiet(level):                        # someone near the owner, not the owner: not his answer
             self._quiet_turn()
@@ -312,4 +391,5 @@ class HindiTurnTaker(FrameProcessor):
         if self.on_turn_stats:
             self.on_turn_stats(text, info, audio, self.sr)
         await self.push_frame(TranscriptionFrame(text=text, user_id="owner",
-                                                 timestamp=time.strftime("%Y-%m-%dT%H:%M:%S"), language="hi"))
+                                                 timestamp=time.strftime("%Y-%m-%dT%H:%M:%S"), language="hi",
+                                                 result={"interrupted": info.get("interrupted", False)}))

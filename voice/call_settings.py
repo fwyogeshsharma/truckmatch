@@ -17,6 +17,17 @@ TURN_MODEL_SAMPLE_RATE = 16000     # Smart Turn v3 expects 16 kHz: upsample Pliv
 # at a cost of ~0.83 s wait after the owner stops. Pauses of 1 s are still cut (the read-back catches wrong prices).
 VAD_STOP_SECS = 0.8
 VAD_STOP_SECS_RANGE = (0.6, 0.8)
+# The ears sometimes hear nothing in a clip whose words start or end right at its edge in noise (58 such turns in the
+# simulated calls; 55 came back with 0.3 s of silence added around the same audio). When the owner really spoke
+# (at least STT_RETRY_MIN_SPEECH_SECS of voice) and the ears give "", the same audio is sent once more, padded.
+STT_EMPTY_RETRY = True
+STT_RETRY_PAD_SECS = 0.3
+STT_RETRY_MIN_SPEECH_SECS = 0.25
+# Too few words for the time he spoke ("गाड़ी" for 1.3 s of "गाड़ी गैराज में है"): padded and sent again too, and the
+# longer answer kept. Under 0.8 words a second (at least 1 s of speech) caught 7 of 30 such turns and 0 of 573 turns
+# heard right in the simulated calls.
+STT_FEW_WORDS_PER_SEC = 0.8
+STT_FEW_WORDS_MIN_SPEECH_SECS = 1.0
 
 # Turn detector: Smart Turn v3 on (default off). BSD-2, lists Hindi (its own benchmark: Hindi 90.1%).
 # In our synthetic-voice test it said "finished" at 100% of mid-number pauses, so it barely helped
@@ -60,6 +71,20 @@ VAD_START_SECS = 0.2            # speech must last this long to start a turn (Pi
 # The ears only give words after the turn, so "2 words" is measured as speech length while the agent talks:
 # about 0.8 s of the owner's voice is 2 Hindi words. A short "haan" / "hmm" over the agent is ignored.
 MIN_INTERRUPTION_SECS = 0.8
+# ---- Background talk over the agent (31 Dec 2026, docs/background-talk-research.md) ----
+MIN_INTERRUPTION_SECS_FIRST = 1.2   # before the owner's level is known (no reply yet): longer speech to stop the agent
+BARGE_LEVEL = 75                    # loudness of talk over the agent: this percentile of its 0.3 s levels (not one peak)
+BARGE_BELOW_OWNER_DB = 6.0          # to stop the agent a voice must be within this many dB of the owner's level
+BARGE_WORD_CHECK = True             # talk over the agent is turned into words first: only words meant for the agent
+                                    # stop it (voice/agent/barge.py); "हाँ", "हम्म" and other talk do not
+BARGE_RECHECK_SECS = 1.0            # not meant for the agent: look again after this much more speech ...
+BARGE_MAX_CHECKS = 3                # ... at most this many times a turn
+RESUME_AFTER_FALSE_STOP = True      # the agent was stopped but the words were not meant for it: say the cut line again
+RESUME_MAX = 3                      # at most this many times a call
+DOUBT_MAX_WORDS = 8                 # a reply longer than this with no clear answer (people talking near him): "सुनाई
+                                    # नहीं दी, मैंने कहा था ..." before the usual steps
+DOUBT_CALL_MAX = 4                  # "सुनाई नहीं दी" this many times in a call and not sure again: a noisy place, the
+                                    # agent says it will call back later and ends the call
 SILENCE_REPROMPT_SECS = 7.0     # owner silent this long after the agent spoke: "हैलो, क्या आप सुन पा रहे हैं?"
 SILENCE_REPROMPTS = 1           # after this many, say goodbye and end the call
 LLM_WAIT_SECS = 3.0             # reply the rules don't understand: wait this long for the local model, then fall back
@@ -69,3 +94,19 @@ MOUTH_URL = "http://127.0.0.1:8702"
 AGENT_VOICE = "male"            # indic-tiny: female | male;  Parler: female = Divya, male = Rohit
                                 # (the Hindi lines follow it: "बोल रहा हूँ" / "बोल रही हूँ")
 CALL_LOG_DIR = "logs/calls"     # one JSON per call (no database; decided 17 Dec 2026)
+
+# ---- Voice filter (31 Dec 2026, reports/Free voice isolation test.md) ----
+# VoxLock (free, Apache-2.0, via sherpa-onnx) keeps the caller's voice and turns other voices down, live, before the
+# VAD and the ears. Helps when people talk near the owner, hurts in road noise.
+import os as _os  # noqa: E402
+VOXLOCK = "ON"                      # "ON" or "OFF"  (env TRUCKMATCH_VOXLOCK=ON / OFF overrides this line)
+VOXLOCK = _os.environ.get("TRUCKMATCH_VOXLOCK", VOXLOCK).strip().upper()
+VOXLOCK_DIR = _os.environ.get("TRUCKMATCH_VOXLOCK_DIR", str(__import__("pathlib").Path(__file__).resolve().parent.parent / "models" / "voxlock"))
+VOXLOCK_THREADS = int(_os.environ.get("TRUCKMATCH_VOXLOCK_THREADS", "2"))
+VOXLOCK_CHUNK_MS = 128              # audio cleaned this much at a time (bigger = less CPU, a little more delay)
+
+# ---- Qwen picks from a mixed reply (31 Dec 2026) ----
+# Our rules cut out the pieces with important words; Qwen picks which piece is the owner's answer. Tested on 24 real
+# crowd transcripts: fast (1.6 s) but right only 5 times (from text it cannot tell who spoke). Off = "सुनाई नहीं दी".
+QWEN_PICK = "ON"                    # "ON" or "OFF"  (env TRUCKMATCH_QWEN_PICK=ON / OFF overrides this line)
+QWEN_PICK = _os.environ.get("TRUCKMATCH_QWEN_PICK", QWEN_PICK).strip().upper()

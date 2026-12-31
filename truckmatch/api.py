@@ -49,7 +49,7 @@ from . import chat_record
 from .ingest import DATE_WORD, TYPE_GIVEN, WEIGHT, find_money, parse_weight, find_material, missing_for_load, normalise_truck_type, parse_date
 from .chat_answer import answer as chat_answer, is_question
 from .calls import CallQueue, book_command_of, call_numbers, command_of, listed_trucks, parse as parse_call
-from . import db, trip
+from . import availability, db, trip
 from .schemas import TRUCK_TYPES, Load
 from .ws import ConnectionManager
 
@@ -887,6 +887,13 @@ def _post_load(ck: str, rec, text: str, lang: str, remind: bool = True):
         rec.truck_size = companies.size_in_request(text)    # "14 wheel", "25 ton truck" said in the posting
     deal = co.post_load(rec, lang=lang)
     _link(ck, deal)
+    try:                                                    # owners who said on a call their truck will be free near here
+        soon = availability.chat_lines(deal.load.origin, deal.load.pickup_date, truck_type=deal.load.truck_type)
+    except Exception:
+        log.exception("could not list the trucks free soon")
+        soon = ""
+    if soon:
+        co._send(phone, "shipper", deal.load.load_id, soon, deal)
     db.save_load(deal.load)                                 # kept in the database: route, weight, size, company, goods
     if remind:
         _remind_missing(ck, text, deal)
@@ -1459,11 +1466,27 @@ class CallResult(BaseModel):
     place_said: str = ""                                # ... and exactly what he said
 
 
+def _keep_free(r: CallResult, item: dict) -> dict | None:
+    """The truck was not free: when and where it will be (what the owner said on the call) is kept, for the
+    "trucks likely free soon near X" list when a load is posted."""
+    free = (r.trace or {}).get("free")
+    if not free or r.booked:
+        return None
+    ttype = next((t.truck_type for t in co.trucks.values() if t.phone == r.number and getattr(t, "truck_type", "")), "")
+    try:
+        availability.record(r.number, free, truck_no=item.get("truck_no", ""), name=item.get("name", ""),
+                            truck_type=ttype, call_id=r.call_id, load_id=((item.get("load") or {}).get("load_id") or ""))
+    except Exception:                                   # never lose the call result over it
+        log.exception("could not keep the truck's free time")
+    return free
+
+
 @app.post("/call/result")
 async def call_result(r: CallResult):
     if r.late:                                          # an old call reported now: kept, the calls on now are not touched
         db.call_finished(None, r.number, r.result, r.booked, r.price, r.big_truck, r.duration_secs, r.call_id, r.turns,
                          r.trace.get("load") if r.trace else None, r.trace or None)
+        _keep_free(r, {"load": (r.trace or {}).get("load") or {}})
         return {"ok": True, "saved": True}
     item = dict(call_queue._out or {})
     requester = call_queue.requester
@@ -1475,6 +1498,7 @@ async def call_result(r: CallResult):
         requester = ck or requester
     db.call_finished(item.get("db_id"), r.number, r.result, r.booked, r.price, r.big_truck, r.duration_secs, r.call_id,
                      r.turns, item.get("load"), r.trace or None)
+    _keep_free(r, item)
     phone, chat = _split(requester)
     stage = item.get("stage", "call")
     if stage == "checkin":                              # the RR agent asked where the driver is: placed on the map
@@ -1536,7 +1560,7 @@ async def _schedule_checkin(item: dict, requester: str) -> None:
     why = (f"the trip is under {trip.SHORT_TRIP_H} hours: 12 hours after the booking" if route["hours"] < trip.SHORT_TRIP_H
            else f"{trip.CHECKIN_AFTER_LOADING_H} hours after loading")
     note = "" if route["source"] == "road" else " (distance is an estimate: the road service did not answer)"
-    await _tell(phone, f"{route['from']} → {route['to']}: {route['km']:.0f} km, about {route['hours']:.0f} hours by truck{note}. "
+    await _tell(phone, f"{route['from']} → {route['to']}: {route['km']:.0f} km, {trip.duration_words(route['hours'])} by truck{note}. "
                        f"The RR agent will call {item['number']} on {when} ({why}) and ask where he is.", chat)
 
 
@@ -1701,6 +1725,9 @@ def _note_result(deal, item: dict, r, stage: str) -> str:
     words = _RESULT_WORDS.get(r.result, r.result)
     said = _owner_words(r.turns)
     tail = (f'\nHe said: "{said}"' if said else "")
+    free = availability.describe((r.trace or {}).get("free") or {}) if not r.booked else ""
+    if free:                                             # truck not free now: when and where it will be (kept for later loads)
+        tail = f"\nTruck: {free}." + tail
     if stage == "book":
         if r.booked:
             e["terms"] = "accepted"

@@ -118,9 +118,16 @@ def test_what_and_how_much_is_the_load():
 
 
 def test_no_or_not_free_says_we_will_call_again_and_ends():
-    for line in ("नहीं", "no", "आज नहीं", "आज नहीं हो पाएगा", "कल से गाड़ी खाली होगी", "गाड़ी लोड है", "अगले हफ्ते फ्री होगी"):
+    for line in ("नहीं", "no", "आज नहीं", "आज नहीं हो पाएगा"):
         b, _, said = _call([line])
         assert said[-1] == "ठीक है सर, हम आपको फिर कभी कॉल करेंगे। धन्यवाद।" and b.ending, line
+    # Not free now: the call goes on with short questions (where / when free / return load), then a closing line.
+    for line in ("कल से गाड़ी खाली होगी", "गाड़ी लोड है", "अगले हफ्ते फ्री होगी"):
+        b, _, said = _call([line])
+        assert said[-1].endswith("?") and not b.ending and b.free is not None, line
+        assert b.outcome()["call_result"] == "truck not free now, call again later"
+        b, _, said = _call([line, "बाद में बात करो"])                    # busy: closes at once
+        assert said[-1] == "ठीक है सर, हम बाद में कॉल करेंगे। धन्यवाद।" and b.ending, line
     b, _, said = _call(["गाड़ी कब खाली होगी"])                              # a question, not "my truck is busy"
     assert "फिर कभी" not in said[-1]
 
@@ -151,7 +158,10 @@ def test_owner_insists_on_the_goods():
 
 
 def test_a_no_inside_a_long_mixed_reply_does_not_end_the_call():
-    b, _, said = _call(["अभी दस मिनट ड्राइवर को फ़ोन करो रह गया नहीं भाई चाय ले आओ"], decision="unclear")
+    mixed = "अभी दस मिनट ड्राइवर को फ़ोन करो रह गया नहीं भाई चाय ले आओ"
+    b, _, said = _call([mixed], decision="unclear")                 # not sure what he said: say so, repeat the line
+    assert not b.ending and said[-1].startswith("माफ़ कीजिए, आपकी बात सुनाई नहीं दी। मैंने कहा था:"), said
+    b, _, said = _call([mixed] * 3, decision="unclear")              # after two repeats: the old yes / no question
     assert not b.ending and said[-1].endswith("हाँ या नहीं बोलिए।"), said
     b, _, said = _call(["नहीं भाई"])                                  # a short no still closes politely
     assert b.ending and "फिर कभी कॉल" in said[-1]
