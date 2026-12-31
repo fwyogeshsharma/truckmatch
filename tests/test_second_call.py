@@ -77,7 +77,7 @@ def test_the_first_call_is_unchanged():
 
 def test_the_md_has_the_second_call_terms_the_brief_and_what_to_confirm():
     text = companies.ensure_md("Berger").read_text(encoding="utf-8")
-    for must in ("## Second call", "book <number>", "munshiyana, ₹300", "₹250 each", "Daala charge ₹500", "80% advance",
+    for must in ("## Second call", "book <number>", "munshiyana, ₹300", "₹200 to ₹300 each", "Daala charge ₹500", "80% advance",
                  "₹1200", "₹5000", "stopper", "300 rs givein by the truck driver", "tirpal 5000 penelty", "PAN card",
                  "₹200 per plywood goes to the owner", "booking company's agent", "wants to listen"):
         assert must in text, must
@@ -111,34 +111,27 @@ def test_raydean_second_call_tells_the_owner_loading_and_unloading_can_take_2_to
 
 def test_on_the_second_call_the_owner_is_told_amounts_the_booking_rate_and_where_to_buy():
     from truckmatch.llm import T
-    b, said, why = _second(["हाँ सुनाइए", "मुंशियाना कितना देना होगा", "सेफ्टी शूज कहाँ मिलेंगे", "कैप कहां से लेना है",
-                            "डाला चार्ज कितना है", "मेरी बुकिंग कितने में हुई है", "भाई गाड़ी का बीमा कौन करेगा"], price=27400)
+    b, said, why = _second(["हाँ सुनाइए", "मुंशियाना कितना देना होगा", "सेफ्टी शूज कहाँ मिलेंगे", "कैप किधर मिलेगा",
+                            "डाला चार्ज कितना है", "मेरी बुकिंग कितने में हुई है", "भाई गाड़ी का बीमा कौन करेगा"])
     assert said[1].startswith("ड्राइवर को बुकिंग कंपनी के एजेंट को तीन सौ रुपये मुंशियाना") and "प्लाईवुड" not in said[1]
     assert "लोकल दुकानों" in said[2] and said[2] == said[3]                          # a cap is the helmet
+    assert "सौ रुपये के सेफ़्टी शूज़" in said[2] and "एजेंट" in said[2]               # where, with the amount
     assert said[4].startswith("लोडिंग के आख़िर में लेबर पाँच सौ रुपये डाला चार्ज")
-    assert said[5].startswith("आपकी बुकिंग सत्ताईस हज़ार चार सौ रुपये में कन्फ़र्म हुई है")
+    assert said[5].startswith("आपकी बुकिंग उसी रकम पर कन्फ़र्म हुई है, जो आपने हमारे एजेंट से तय की थी") and "रुपये" not in said[5]
     assert said[6].startswith(T["voice"]["book_tell"]) and "दोबारा कॉल" in said[6] and "पुष्टि" in said[6]
     assert b.part == 0 and not b.accepted                                         # questions do not move the terms on
     b, said, why = _second(["हाँ सुनाइए", "आज मौसम कैसा है"])                      # an unrelated question: call our agent
     assert said[-1].startswith(T["voice"]["book_tell"])
-    b, said, why = _second(["रेट क्या है"])                                        # the rate is not known here
-    assert said[-1] == T["voice"]["book_rate_agent"]
+    b, said, why = _second(["रेट क्या है"])                                        # before the terms too
+    assert said[-1].startswith(T["voice"]["book_rate_told"])
     b, said, why = _second(["हाँ सुनाइए", "कितने दिन लगेंगे"])
     assert said[-1] != T["voice"]["book_rate_agent"]                              # a time, not an amount
 
 
-def test_a_booking_call_carries_the_rate_the_owner_agreed():
-    q = CallQueue()
-    item = {"number": "+919811111111", "load": LOAD, "stage": "book", "price": 27400}
-    q.put([item], requester="u")
-    assert q.take()["price"] == 27400
-
-
-def _second(lines, price=None):
+def _second(lines):
     from voice.agent.brain import TruckMatchBrain
     from voice.agent.trace import CallTrace
     co, tid = build_deal(LOAD, "+919811111111", stage="book")
-    co.second_call["price"] = price
     b = TruckMatchBrain(co, tid, CallTrace("test", {}))
     said, why = [], []
 
@@ -189,7 +182,6 @@ def _second_with_model(lines, answer):
     from voice.agent.brain import TruckMatchBrain
     from voice.agent.trace import CallTrace
     co, tid = build_deal(LOAD, "+919811111111", stage="book")
-    co.second_call["price"] = None
     asked = []
 
     class Model:
@@ -239,3 +231,13 @@ def test_an_unrelated_question_is_told_so_and_a_related_one_goes_to_our_agent():
     assert said[-1].startswith(T["voice"]["book_tell"])
     b, said, _ = _second_with_model(["हाँ सुनाइए", "गाड़ी कितने बजे पहुँचानी है"], "part:99")  # a part that is not there
     assert said[-1].startswith(T["voice"]["book_tell"])
+
+
+def test_the_models_pick_is_read_in_the_forms_it_writes():
+    from truckmatch.llm import LLM
+    l = LLM.__new__(LLM)
+    l.local, l.client = True, None
+    for raw, want in (('{"answer": "part:3"}', "part:3"), ('{"answer": "part:<6>"}', "part:6"), ('{"answer": "unrelated"}', "unrelated"),
+                      ('{"answer": "related"}', "related"), ('{"answer": "part:9"}', None), ('nonsense', None)):
+        l._ask = lambda p, as_json=False, timeout=None, raw=raw: raw
+        assert l.match_term("x", ["a"] * 7) == want, raw

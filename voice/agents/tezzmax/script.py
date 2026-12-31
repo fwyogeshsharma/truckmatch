@@ -89,7 +89,7 @@ VOICE = {
     # Second call: the owner has talked to our agent and has his number, so he is asked to call him again.
     "book_tell": "शर्तों की पुष्टि या किसी और जानकारी के लिए आप हमारे एजेंट को दोबारा कॉल कर सकते हैं।",
     "book_unrelated": "ये सवाल इस बुकिंग से जुड़ा नहीं है।",
-    "book_rate_told": "आपकी बुकिंग {amount} में कन्फ़र्म हुई है।",
+    "book_rate_told": "आपकी बुकिंग उसी रकम पर कन्फ़र्म हुई है, जो आपने हमारे एजेंट से तय की थी।",
     "book_rate_agent": "रेट और रकम जानने के लिए हमारे एजेंट को दोबारा कॉल कर लीजिए। ठीक है?",
     "q_load_days_radian": "लोडिंग-अनलोडिंग में दो से चार दिन लग सकते हैं। {open_q}",
     # Bajrang Wire (docs/companies/bajrang-wire.md)

@@ -376,7 +376,7 @@ class LLM:
         listed = "\n".join(f"  part:{i} - {t}" for i, t in enumerate(terms))
         prompt = ("A truck owner in India is on a phone call confirming a freight booking. The agent read him these booking "
                   f"terms:\n{listed}\nThe owner said this (Hindi, may be badly transcribed). Pick ONE answer:\n"
-                  "  part:<n> - that term answers his question\n"
+                  "  part:N - the term numbered N above answers his question (write the number, e.g. part:3)\n"
                   "  related - a question about this booking, the load, the truck, the trip or the payment that no term above answers\n"
                   "  unrelated - nothing to do with the booking (weather, cricket, family, chit-chat)\n"
                   f'Message: {text}\nAnswer as JSON: {{"answer": "..."}}')
@@ -386,7 +386,7 @@ class LLM:
         except Exception as e:                       # a call must carry on whatever the model does
             log.warning("term matching failed: %s", e)
             return None
-        m = re.fullmatch(r"part\s*:\s*(\d+)", got)
+        m = re.fullmatch(r"part\s*:?\s*<?\s*(\d+)\s*>?", got)              # "part:3", also "part:<3>"
         if m:
             return f"part:{m.group(1)}" if int(m.group(1)) < len(terms) else None
         return got if got in ("related", "unrelated") else None

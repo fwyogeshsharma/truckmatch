@@ -79,10 +79,10 @@ RULES = {
             "where_hi": "सेफ़्टी शूज़, हेलमेट और प्लाईवुड लोकल दुकानों पर मिल जाते हैं। कोई दिक्कत हो तो हमारे एजेंट से बात कर लीजिए।",
             "groups": [
                 {"en": ["The driver gives the booking company's agent the munshiyana, ₹300.",
-                        "If the floor is damaged a flat platform is needed: 5-6 plywood. Plywood can be rented or bought (₹250 each "
+                        "If the floor is damaged a flat platform is needed: 5-6 plywood. Plywood can be rented or bought (₹200 to ₹300 each "
                         "if bought; on return ₹200 per plywood goes to the owner), from local vendors; if there is a problem, ask our agent."],
                  "hi": "ड्राइवर को बुकिंग कंपनी के एजेंट को तीन सौ रुपये मुंशियाना देना होगा। अगर फ़्लोर ख़राब हो, तो फ़्लैट प्लेटफ़ॉर्म चाहिए, उसके लिए पाँच-छह प्लाईवुड लगेंगे। "
-                       "प्लाईवुड किराए पर भी मिलती है और ख़रीद भी सकते हैं। ख़रीदने पर एक प्लाईवुड ढाई सौ रुपये की है, और वापसी पर हर प्लाईवुड के दो सौ रुपये मालिक को मिलेंगे। "
+                       "प्लाईवुड किराए पर भी मिलती है और ख़रीद भी सकते हैं। ख़रीदने पर एक प्लाईवुड दो सौ से तीन सौ रुपये के बीच मिलेगी, और वापसी पर हर प्लाईवुड के दो सौ रुपये मालिक को मिलेंगे। "
                        "प्लाईवुड लोकल दुकानों पर मिल जाती है, कोई दिक्कत हो तो हमारे एजेंट से बात कर लीजिए।"},
                 {"en": ["Safety shoes (₹100) and a safety helmet (₹100) must be bought, from local shops.",
                         "Daala charge ₹500, taken by the labour at the end of loading."],

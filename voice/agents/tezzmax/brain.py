@@ -148,7 +148,7 @@ class TezzMaxBrain(FrameProcessor):
         elif self._asks_rate(text):                                # the rate his booking was confirmed at
             await self._say(self._rate_line(), f"second call: asked the booking rate (part {self.part + 1})")
         elif self._asks_where(text):                               # where the shoes / helmet / plywood are found
-            await self._say(f"{self.second['where']} {self._back_q()}", f"second call: asked where to get it (part {self.part + 1})")
+            await self._say(f"{self._where_line(text)} {self._back_q()}", f"second call: asked where to get it (part {self.part + 1})")
         elif self._asks_amount(text, intent):                      # an amount / the payment: said again because he asked
             await self._say(self._ask_line(text), f"second call: asked about the amount / payment (part {self.part + 1})")
         elif decision == "accept":
@@ -193,7 +193,7 @@ class TezzMaxBrain(FrameProcessor):
         if self.co.llm.online and self.second.get("terms_en"):
             try:
                 got = await asyncio.wait_for(asyncio.to_thread(self.co.llm.match_term, text, self.second["terms_en"]),
-                                             cfg.LLM_WAIT_SECS + 1)
+                                             cfg.LLM_WAIT_SECS + 2)      # the model's own limit is 5 s
             except asyncio.TimeoutError:
                 got = None
         groups = self.second["groups"]
@@ -229,7 +229,8 @@ class TezzMaxBrain(FrameProcessor):
     RATE_WORDS = ["रेट", "rate", "भाड़ा", "भाड़ा", "भाडा", "किराया", "kiraya", "bhada", "bhaada", "कितने में", "कितने मे",
                   "kitne me", "कितने रुपये में", "कितने का", "कितने पे", "कितने पर"]
     WHERE_WORDS = ["कहाँ मिल", "कहां मिल", "कहा मिल", "kahan mil", "kaha mil", "कहाँ से", "कहां से", "कहा से", "kahan se",
-                   "kaha se", "कहाँ खरीद", "कहां खरीद", "कहाँ ख़रीद", "कहां ख़रीद"]
+                   "kaha se", "कहाँ खरीद", "कहां खरीद", "कहाँ ख़रीद", "कहां ख़रीद", "किधर", "kidhar", "kidhr", "कहाँ पे",
+                   "कहां पे", "kaha pe", "kahan pe"]
 
     MORE_Q = ("कैसा", "कैसी", "कैसे", "क्यों", "kaisa", "kaise", "kyon", "kyu")   # second call: these are questions too
 
@@ -247,12 +248,21 @@ class TezzMaxBrain(FrameProcessor):
         return any(w in low for w in self.RATE_WORDS) and not self._item(low) and not any(w in low for w in self.PAY_WORDS)
 
     def _rate_line(self) -> str:
-        """The rate agreed on the first call (told only because he asked); not known here: call our agent again."""
-        from truckmatch.hindi import amount_to_hindi_words
-        price = self.second.get("price")
-        if not price:
-            return self.V["book_rate_agent"]
-        return f"{self.V['book_rate_told'].format(amount=amount_to_hindi_words(price))} {self._back_q()}"
+        """The rate his booking was confirmed at: the amount he agreed with our agent (no amount is said)."""
+        return f"{self.V['book_rate_told']} {self._back_q()}"
+
+    def _where_line(self, text: str) -> str:
+        """Where to buy it, with its amount from the terms ("सौ रुपये के सेफ़्टी शूज़ ... लोकल दुकानों पर मिल जाते हैं")."""
+        said = self._item_said((text or "").lower())
+        if not said:
+            return self.second["where"]
+        line = "। ".join(said) + "।"
+        return line if "एजेंट" in line else f"{line} कोई दिक्कत हो तो हमारे एजेंट से बात कर लीजिए।"
+
+    def _item_said(self, low: str) -> list[str]:
+        """The sentences of the terms about the thing he named (they carry its amount)."""
+        word = self._item(low)
+        return [x.strip() for g in self.second["groups"] for x in g.split("।") if word and word in x] if word else []
 
     def _asks_where(self, text: str) -> bool:
         low = (text or "").lower()
@@ -283,8 +293,7 @@ class TezzMaxBrain(FrameProcessor):
         if any(w in low for w in self.PAY_WORDS) and self.second.get("payment"):
             return f"{self.second['payment']} {self._back_q()}"
         if self.second.get("amounts"):
-            word = self._item(low)
-            said = [x.strip() for g in self.second["groups"] for x in g.split("।") if word and word in x]
+            said = self._item_said(low)
             if said:
                 return "। ".join(said) + "। " + self._back_q()
             if 0 <= self.part < len(self.second["groups"]):
