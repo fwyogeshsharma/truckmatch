@@ -257,3 +257,21 @@ def test_shall_i_go_on_counts_only_for_the_next_reply():
     b, said, _ = _second_with_model(["हाँ सुनाइए", "आज मौसम कैसा है", "डाला कितना है", "नहीं, ये नहीं होगा"], "unrelated")
     assert b.call_result == "terms not accepted: a person calls" and said[-1] == T["voice"]["book_declined"]
 
+
+def test_raydean_second_call_says_the_halting_amount():
+    groups = companies.second_call_groups("Raydean")
+    assert len(groups) == 1 and "दो से चार दिन" in groups[0] and "पंद्रह सौ रुपये हॉल्टिंग" in groups[0]
+    from voice.agent.brain import TruckMatchBrain
+    from voice.agent.trace import CallTrace
+    co, tid = build_deal({**LOAD, "company": "Raydean"}, "+919811111111", stage="book")
+    b = TruckMatchBrain(co, tid, CallTrace("test", {}))
+    said = []
+
+    async def say(text, w=""):
+        said.append(text)
+    b._say = say
+    b._drain_mine()
+    asyncio.run(b._on_owner("हाँ सुनाइए"))
+    asyncio.run(b._on_owner("हॉल्टिंग कितना मिलेगा"))
+    assert "पंद्रह सौ रुपये हॉल्टिंग" in said[-1]
+

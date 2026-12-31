@@ -37,7 +37,7 @@ def build_deal(load: dict, number: str, name: str = "", truck_no: str = "", stag
         co.second_call = {"company": L.company, "groups": groups, "asks": companies.second_call_asks(L.company),
                           "payment": companies.second_call_payment(L.company), "where": sc.get("where_hi", ""),
                           "terms_en": [" ".join(g["en"]) for g in sc.get("groups", [])],     # for the model to pick from
-                          "amounts": bool(sc.get("where_hi"))}    # the terms say the amounts (Berger)
+                          "amounts": bool(sc.get("amounts"))}     # the terms say the amounts (Berger, Raydean)
         co.outbox = []
         facts = dict(origin=L.origin.title(), dest=L.destination.title(), company=L.company,
                      date=L.pickup_date.strftime("%d %b"))          # spoken as "तीस दिसंबर" (as on the first call)
