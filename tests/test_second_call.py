@@ -114,13 +114,17 @@ def test_on_the_second_call_the_owner_is_told_amounts_the_booking_rate_and_where
     b, said, why = _second(["हाँ सुनाइए", "मुंशियाना कितना देना होगा", "सेफ्टी शूज कहाँ मिलेंगे", "कैप किधर मिलेगा",
                             "डाला चार्ज कितना है", "मेरी बुकिंग कितने में हुई है", "भाई गाड़ी का बीमा कौन करेगा"])
     assert said[1].startswith("ड्राइवर को बुकिंग कंपनी के एजेंट को तीन सौ रुपये मुंशियाना") and "प्लाईवुड" not in said[1]
-    assert "लोकल दुकानों" in said[2] and said[2] == said[3]                          # a cap is the helmet
+    nxts = [w.strip() for w in T["voice"]["book_next"].split("|")]
+    head = lambda x: min((x.split(w)[0] for w in nxts), key=len)
+    assert "लोकल दुकानों" in said[2] and head(said[2]) == head(said[3])          # a cap is the helmet
+    assert all(any(w in x for w in nxts) for x in said[1:7])                       # each answer: on to the next term
+    assert len({next(w for w in nxts if w in x) for x in said[1:5]}) >= 3          # not the same words every time
     assert "सौ रुपये के सेफ़्टी शूज़" in said[2] and "एजेंट" in said[2]               # where, with the amount
     assert said[4].startswith("लोडिंग के आख़िर में लेबर पाँच सौ रुपये डाला चार्ज")
-    assert said[5].startswith("आपकी बुकिंग उसी रकम पर कन्फ़र्म हुई है, जो आपने हमारे एजेंट से तय की थी") and "रुपये" not in said[5]
+    assert said[5].startswith("आपकी बुकिंग उसी रकम पर कन्फ़र्म हुई है, जो आपने हमारे एजेंट से तय की थी") and "रुपये" not in head(said[5])
     assert said[6].startswith(T["voice"]["book_tell"]) and "दोबारा कॉल" in said[6] and "पुष्टि" in said[6]
-    assert b.part == 0 and not b.accepted                                         # questions do not move the terms on
-    b, said, why = _second(["हाँ सुनाइए", "आज मौसम कैसा है"])                      # an unrelated question: call our agent
+    assert b.part == 6 and not b.accepted                                         # each answer moved the terms on
+    b, said, why = _second(["हाँ सुनाइए", "आज मौसम कैसा है"])                      # no model: our agent, then on
     assert said[-1].startswith(T["voice"]["book_tell"])
     b, said, why = _second(["रेट क्या है"])                                        # before the terms too
     assert said[-1].startswith(T["voice"]["book_rate_told"])
@@ -216,15 +220,19 @@ def test_a_question_the_model_matches_to_a_term_gets_that_terms_own_words():
     groups = companies.second_call_groups("Berger")
     b, said, asked = _second_with_model(["हाँ सुनाइए", "गाड़ी का बीमा कौन देखेगा"], "part:2")
     assert asked and asked[0][1] == 7
-    assert said[-1].startswith(groups[2]) and said[-1].endswith(T["voice"]["book_ok"]) and b.part == 0
+    assert said[-1].startswith(groups[2]) and f' {groups[1]} ' in said[-1] and b.part == 1
 
 
 def test_an_unrelated_question_is_told_so_and_a_related_one_goes_to_our_agent():
     from truckmatch.llm import T
     b, said, _ = _second_with_model(["हाँ सुनाइए", "आज मौसम कैसा है"], "unrelated")
     assert said[-1].startswith(T["voice"]["book_unrelated"]) and "एजेंट" not in said[-1] and not b.ending
-    b, said, _ = _second_with_model(["हाँ सुनाइए", "आज मौसम कैसा है", "क्रिकेट कौन जीता"], "unrelated")
-    assert b.ending and b.call_result == "terms: owner needs a person"            # chit-chat twice: a person calls
+    assert said[-1].endswith(T["voice"]["book_continue_q"]) and b.part == 0       # shall I go on with the terms?
+    groups = companies.second_call_groups("Berger")
+    b, said, _ = _second_with_model(["हाँ सुनाइए", "आज मौसम कैसा है", "क्रिकेट कौन जीता", "हाँ"], "unrelated")
+    assert not b.ending and said[-1].endswith(f'{groups[1]} {T["voice"]["book_ok"]}')   # where it stopped
+    b, said, _ = _second_with_model(["हाँ सुनाइए", "आज मौसम कैसा है", "नहीं"], "unrelated")
+    assert said[-1] == T["voice"]["book_skip"] and b.part == len(groups) and not b.ending          # no: the final yes
     b, said, _ = _second_with_model(["हाँ सुनाइए", "गाड़ी कितने बजे पहुँचानी है"], "related")
     assert said[-1].startswith(T["voice"]["book_tell"]) and "दोबारा कॉल" in said[-1]
     b, said, _ = _second_with_model(["हाँ सुनाइए", "गाड़ी कितने बजे पहुँचानी है"], "down")   # model down: our agent
@@ -241,3 +249,11 @@ def test_the_models_pick_is_read_in_the_forms_it_writes():
                       ('{"answer": "related"}', "related"), ('{"answer": "part:9"}', None), ('nonsense', None)):
         l._ask = lambda p, as_json=False, timeout=None, raw=raw: raw
         assert l.match_term("x", ["a"] * 7) == want, raw
+
+
+def test_shall_i_go_on_counts_only_for_the_next_reply():
+    """After "unrelated... shall I go on?" he asks something else: a later no is a no to the terms, not "skip the rest"."""
+    from truckmatch.llm import T
+    b, said, _ = _second_with_model(["हाँ सुनाइए", "आज मौसम कैसा है", "डाला कितना है", "नहीं, ये नहीं होगा"], "unrelated")
+    assert b.call_result == "terms not accepted: a person calls" and said[-1] == T["voice"]["book_declined"]
+

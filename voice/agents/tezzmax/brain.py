@@ -53,6 +53,8 @@ class TezzMaxBrain(FrameProcessor):
         # -1 = "do you want to listen to the terms?"; 0.. = the part whose question is open; len(groups) = the final yes
         self.part = -1 if self.second and self.second["groups"] else 0
         self.unclear = 0
+        self.resume_ask = False                                   # second call: "shall I go on with the terms?" is open
+        self.nexts = 0                                            # which "on to the next term" words were said last
         self.accepted = False
         # The first call: before a yes or a price is taken, the owner says he has the truck wanted (size and type).
         self.truck_ok = self.second is not None               # the second call is a booking: that was settled
@@ -139,12 +141,19 @@ class TezzMaxBrain(FrameProcessor):
         """Owner's reply on the second call. Only a clear yes goes on; nothing here says a price or changes a term."""
         intent = call_intent(text) if text.strip() else None
         decision = classify_reply(text)[0] if text.strip() else "empty"
+        resume, self.resume_ask = self.resume_ask, False          # "shall I go on?" counts for this reply only
         if intent in ENDS_CALL:                                   # busy / wrong number / wants a person ...
             await self._answer(intent)
         elif intent == "stop":
             await self._say(self.V["voice_go_on"], "owner: wait")
         elif intent == "repeat":
             await self._say(self._part_line(), f"owner didn't hear: part {self.part + 1} again")
+        elif resume and decision in ("accept", "reject"):         # his answer to "shall I go on with the terms?"
+            if decision == "accept":                               # from where it stopped, not from the start
+                await self._say(self._back_q(), f"yes: terms go on (part {self.part + 2})")
+            else:                                                  # no more terms: the final yes
+                self.part = len(self.second["groups"])
+                await self._say(self.V["book_skip"], "no to more terms: asks the final yes")
         elif self._asks_rate(text):                                # the rate his booking was confirmed at
             await self._say(self._rate_line(), f"second call: asked the booking rate (part {self.part + 1})")
         elif self._asks_where(text):                               # where the shoes / helmet / plywood are found
@@ -199,14 +208,8 @@ class TezzMaxBrain(FrameProcessor):
         groups = self.second["groups"]
         if got and got.startswith("part:") and int(got[5:]) < len(groups):
             await self._say(f"{groups[int(got[5:])]} {self._back_q()}", f"second call: question answered by term {got} (LLM picked)")
-        elif got == "unrelated":
-            self.unclear += 1                                      # chit-chat twice: a person calls him
-            if self.unclear >= 2:
-                self.call_result = "terms: owner needs a person"
-                await self._say(self.V["end_human"], "second call: unrelated twice")
-                await self._hang_up(self.call_result)
-            else:
-                await self._say(f"{self.V['book_unrelated']} {self._back_q()}", "second call: unrelated question (LLM)")
+        elif got == "unrelated":                                   # told so; then: shall I go on with the terms?
+            await self._say(f"{self.V['book_unrelated']} {self._continue_q()}", "second call: unrelated question (LLM)")
         else:                                                      # related, or nobody could tell
             await self._say(f"{self.V['book_tell']} {self._back_q()}", f"second call: question for our agent ({got or 'no model'})")
 
@@ -238,10 +241,32 @@ class TezzMaxBrain(FrameProcessor):
         return next((word for said, word in self.ITEMS if any(w in low for w in said)), None)
 
     def _back_q(self) -> str:
-        """After an answer: back to the open question (listen? / this part ok? / the final yes)."""
+        """After an answer: on from where it stopped. Before the terms: listen? During them: "अब अगली शर्त है: <next part>"
+        (or the final yes after the last). At the final yes: the final yes again."""
+        groups = self.second["groups"]
         if self.part < 0:
             return self.V["book_listen_q"]
-        return self.V["book_ok" if self.part < len(self.second["groups"]) else "book_final_plain"]
+        if self.part >= len(groups):
+            return self.V["book_final_plain"]
+        self.part += 1
+        if self.part < len(groups):
+            return f"{self._next_words()} {groups[self.part]} {self.V['book_ok']}"
+        return self.V["book_final"]
+
+    def _next_words(self) -> str:
+        """"चलिए, आगे बढ़ते हैं।", "अब आगे की बात:" ...: a different one each time, as a person talks."""
+        words = self.V["book_next"].split("|")
+        self.nexts += 1
+        return words[(self.nexts - 1) % len(words)].strip()
+
+    def _continue_q(self) -> str:
+        """After an unrelated question: shall I go on with the terms? (before them: listen? / at the end: the final yes)."""
+        if self.part < 0:
+            return self.V["book_listen_q"]
+        if self.part >= len(self.second["groups"]):
+            return self.V["book_final_plain"]
+        self.resume_ask = True
+        return self.V["book_continue_q"]
 
     def _asks_rate(self, text: str) -> bool:
         low = (text or "").lower()

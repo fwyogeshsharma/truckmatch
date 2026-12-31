@@ -89,6 +89,8 @@ VOICE = {
     # Second call: the owner has talked to our agent and has his number, so he is asked to call him again.
     "book_tell": "शर्तों की पुष्टि या किसी और जानकारी के लिए आप हमारे एजेंट को दोबारा कॉल कर सकते हैं।",
     "book_unrelated": "ये सवाल इस बुकिंग से जुड़ा नहीं है।",
+    "book_continue_q": "क्या मैं आगे की शर्तें बताऊँ? हाँ या नहीं बोलिए।",
+    "book_next": "चलिए, आगे बढ़ते हैं।|अब आगे की बात:|और एक बात ये है कि|अब अगली शर्त:",   # said in turn after an answer
     "book_rate_told": "आपकी बुकिंग उसी रकम पर कन्फ़र्म हुई है, जो आपने हमारे एजेंट से तय की थी।",
     "book_rate_agent": "रेट और रकम जानने के लिए हमारे एजेंट को दोबारा कॉल कर लीजिए। ठीक है?",
     "q_load_days_radian": "लोडिंग-अनलोडिंग में दो से चार दिन लग सकते हैं। {open_q}",
